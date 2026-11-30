@@ -1,0 +1,12 @@
+.banking-basics-module .banking-question { min-width:0;margin:0 0 24px;padding:28px 32px 32px; }
+.banking-basics-module .banking-question legend { float:left;width:100%;padding:0;margin:0 0 24px; }
+.banking-question-title { display:block;margin-top:12px;font-family:var(--serif);font-size:25px;font-weight:700;line-height:1.45; }
+.banking-options { clear:both;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px; }
+.banking-options label { display:flex;align-items:center;gap:14px;min-height:62px;border:1px solid #d2d5c5;border-radius:12px;padding:16px 20px;cursor:pointer;line-height:1.6; }
+.banking-options label.selected { background:#edf2e3;border-color:#7e8b5a; }
+.banking-options label:focus-within { outline:2px solid #7e8b5a;outline-offset:3px; }
+.banking-options input { width:18px;height:18px;flex-shrink:0;accent-color:#585a3a; }
+.banking-basics-module .banking-submit { position:static;margin-top:24px;gap:18px;flex-wrap:wrap; }
+.banking-feedback summary { cursor:pointer;font-weight:700;line-height:1.6; }
+.banking-feedback section,.banking-review section { border-top:1px solid #d2d5c5;margin-top:22px;padding-top:22px;line-height:1.6; }
+@media(max-width:600px){.banking-basics-module .banking-question{padding:22px 20px}.banking-question-title{font-size:22px}.banking-options{grid-template-columns:1fr}.banking-submit button{width:100%}}

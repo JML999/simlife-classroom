@@ -54,6 +54,7 @@ import {
 } from "./class-modules.js";
 import { collegeDraftFor, saveCollegeDraft, submitCollegePaths, ensureCollegeAssignment, ensureCollegeCostsAssignment, collegeCostsInitialResponse, collegeResponseVersion } from "./college.js";
 import { moduleProgress, studentModuleDetail } from "./module-progress.js";
+import { ensureBankingBasics, submitBankingBasics } from "./banking-basics.js";
 import { ensureFinancialCheckup, submitCheckup } from "./financial-checkup.js";
 import { ensureBondAssignment, bondMissionState, submitBondMission } from "./bonds.js";
 import { leaderboardFor, STABLE_MIN_RETURN_BP } from "./leaderboard.js";
@@ -1126,7 +1127,7 @@ app.post("/api/class/posts/:id/submit", requireAuth, async (req, res) => {
       if (req.body?.studentId !== user.id) { res.status(409).json({error:"Your signed-in account changed. Reopen this assignment."}); return; }
       res.json(await investPresentation(user.id, req.body?.response, quotes)); return;
     }
-    res.json(await (post.kind === "financial_checkup" ? submitCheckup : post.kind === "bond_mission" ? submitBondMission : post.kind === "college_pathways" ? submitCollegePaths : post.kind === "etf_mission" ? submitEtfMission : submitPortfolioMission)({
+    res.json(await (post.kind === "banking_basics" ? submitBankingBasics : post.kind === "financial_checkup" ? submitCheckup : post.kind === "bond_mission" ? submitBondMission : post.kind === "college_pathways" ? submitCollegePaths : post.kind === "etf_mission" ? submitEtfMission : submitPortfolioMission)({
       post, userId: user.id, response: req.body?.response,
       idempotencyKey: typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey : undefined,
     }));
@@ -1597,6 +1598,7 @@ async function boot() {  validateProductionEnv();
   await ensureEducationAssignment();
   await ensureBondAssignment();
   await ensureFinancialCheckup();
+  await ensureBankingBasics();
   await ensurePresentationAssignment();
   await ensureGrossGainRound();
   const refreshStatements = dailyStatementRefresh(async now => {

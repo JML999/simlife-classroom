@@ -1,3 +1,4 @@
+import { BankingBasics, BankingBasicsReview } from "./BankingBasics";
 import { FinancialCheckup, CheckupReview } from "./FinancialCheckup";
 import { ClosedTrades } from "./ClosedTrades";
 import { BondAssignment, BondReview } from "./BondAssignment";
@@ -946,6 +947,7 @@ function TeacherSortDetail({ mod }: { mod: any }) {
 function TeacherMissionDetail({ mod }: { mod: any }) {
   const d = mod.detail || {};
   if (d.missionKind === "presentation_investing") return <div className="module-submission"><p>{d.submittedAt ? "Purchases finalized" : d.draftAt ? "Allocation saved · no purchases yet" : "Not started"}</p><ul>{(d.response?.allocations || []).map((p:any)=><li key={p.ticker}><strong>{p.ticker}</strong> · {money(p.cents)}</li>)}</ul></div>;
+  if (d.missionKind === "banking_basics") return <BankingBasicsReview detail={d} />;
   if (d.missionKind === "financial_checkup") return <CheckupReview detail={d} />;
   if (d.missionKind === "bond_mission") return <BondReview detail={d} />;
   if (d.missionKind === "college_pathways") return <div className="module-submission"><p className="small">{d.submittedAt ? `Submitted ${new Date(d.submittedAt).toLocaleString()}` : d.draftAt ? `Draft saved ${new Date(d.draftAt).toLocaleString()}` : d.earlierSubmittedAt ? `Earlier version submitted ${new Date(d.earlierSubmittedAt).toLocaleString()} · revised worksheet not submitted yet` : "Not started"}</p>{d.response && <CollegeResponseReview response={d.response} />}{d.education?.decision && <p><strong>Official outcome:</strong> {d.education.decision.outcome.title} · Loan: {money(d.education.decision.terms.monthlyCents)}/month · Remaining scheduled repayment: {money(d.education.decision.remainingCents)}</p>}</div>;
@@ -2196,14 +2198,14 @@ function TeacherBanking({ periodBar, classId, classes, onChanged, onOpenStudent 
 
 // Shared frame for module cards; each activity has its own illustration.
 function ModuleCover({ moduleNumber, kindLabel, submitted, art }: {
-  moduleNumber?: number; kindLabel: string; submitted?: boolean; art: "sort" | "portfolio" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup";
+  moduleNumber?: number; kindLabel: string; submitted?: boolean; art: "sort" | "portfolio" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup" | "basics";
 }) {
   return (
     <div className={`module-cover${art === "etf" ? " module-cover-etf" : ""}`}>
       <span className="module-kind">{moduleNumber ? `Module ${moduleNumber} · ${kindLabel}` : kindLabel}</span>
       {submitted && <span className="module-complete">Submitted ✓</span>}
       <div className="module-cover-art" aria-hidden="true">
-        {art === "checkup" ? <img src="/module-art/financial-checkup.svg" alt="" /> : art === "bonds" ? <img src="/module-art/bonds.svg" alt="" /> : art === "education" ? <img src="/module-art/education-decision.svg" alt="" /> : art === "costs" ? <img src="/module-art/college-costs.svg" alt="" /> : art === "college" ? <img src="/module-art/college-paths.svg" alt="" /> : art === "etf" ? <img src="/module-art/two-etf-goals.svg" alt="" /> : art === "sort" ? (
+        {art === "basics" ? <img src="/module-art/banking-basics.svg" alt="" /> : art === "checkup" ? <img src="/module-art/financial-checkup.svg" alt="" /> : art === "bonds" ? <img src="/module-art/bonds.svg" alt="" /> : art === "education" ? <img src="/module-art/education-decision.svg" alt="" /> : art === "costs" ? <img src="/module-art/college-costs.svg" alt="" /> : art === "college" ? <img src="/module-art/college-paths.svg" alt="" /> : art === "etf" ? <img src="/module-art/two-etf-goals.svg" alt="" /> : art === "sort" ? (
           <svg viewBox="0 0 280 132" fill="none">
             <circle cx="140" cy="32" r="18" fill="#f4e7c4" stroke="#585a3a" strokeWidth="3" />
             <text x="140" y="39" textAnchor="middle" fontSize="20" fill="#585a3a" style={{ fontFamily: "var(--serif)", fontWeight: 600 }}>$</text>
@@ -2253,7 +2255,7 @@ function ModuleHead({ moduleNumber, kind, title, detail, onBack }: {
 function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: () => void; onCareerChanged: () => void }) {
   const [activities, setActivities] = useState<any[] | null>(null);
   const [posts, setPosts] = useState<any[] | null>(null);
-  const [open, setOpen] = useState<{ kind: "sort" | "mission" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup"; id: string; moduleNumber?: number } | null>(null);
+  const [open, setOpen] = useState<{ kind: "sort" | "mission" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup" | "basics"; id: string; moduleNumber?: number } | null>(null);
   const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
@@ -2271,6 +2273,7 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
   if (open?.kind === "sort") return <SortActivity id={open.id} moduleNumber={open.moduleNumber} onBack={close} />;
   if (open?.kind === "mission") return <PortfolioMission id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
   if (open?.kind === "etf") return <EtfMission id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
+  if (open?.kind === "basics") return <BankingBasics key={open.id} id={open.id} moduleNumber={open.moduleNumber} onBack={close} />;
   if (open?.kind === "checkup") return <FinancialCheckup key={open.id} id={open.id} moduleNumber={open.moduleNumber} onBack={close} />;
   if (open?.kind === "bonds") return <BondAssignment id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
 
@@ -2281,10 +2284,12 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
   const announcements = posts?.filter((post) => post.kind === "announcement") ?? [];
   const missions = posts?.filter((post) => post.kind === "portfolio_mission") ?? [];
   const etfMissions = posts?.filter((post) => post.kind === "etf_mission") ?? [];
+  const basicsPosts = posts?.filter(post => post.kind === "banking_basics") ?? [];
   const checkupPosts = posts?.filter(post => post.kind === "financial_checkup") ?? [];
   const bondMissions = posts?.filter((post) => post.kind === "bond_mission") ?? [];
   const collegePosts = posts?.filter(post => post.kind === "college_pathways") ?? [];
   const modules = [
+    ...basicsPosts.map(post => ({kind:"basics" as const,moduleNumber:post.moduleNumber,createdAt:post.createdAt,data:post})),
     ...checkupPosts.map(post => ({kind:"checkup" as const,moduleNumber:post.moduleNumber,createdAt:post.createdAt,data:post})),
     ...collegePosts.map(post => ({ kind: "college" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
     ...missions.map((post) => ({ kind: "mission" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
@@ -2313,12 +2318,12 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
         <div className="panel"><p className="hint">Nothing posted yet. Check back after class.</p></div>
       )}
       {activities !== null && posts !== null && (["banking", "investing", "college"] as const).map(route => {
-        const visibleModules = modules.filter(m => route === "banking" ? m.kind === "checkup" : route === "college" ? m.kind === "college" : m.kind !== "college" && m.kind !== "checkup");
+        const visibleModules = modules.filter(m => route === "banking" ? ["checkup","basics"].includes(m.kind) : route === "college" ? m.kind === "college" : m.kind !== "college" && m.kind !== "checkup" && m.kind !== "basics");
         if (!visibleModules.length) return null;
         return <section className="class-module-section" key={route} aria-label={route === "banking" ? "Banking" : route === "college" ? "Is College Right for Me?" : "Investing"}>
           <div className="class-module-section-heading"><span className="eyebrow">{route === "banking" ? "Your money" : route === "college" ? "Education & career" : "Portfolio & markets"}</span><h3>{route === "banking" ? "Banking" : route === "college" ? "Is College Right for Me?" : "Investing"}</h3><p>{route === "banking" ? "Review your account and practice everyday money skills." : route === "college" ? "Research the options. Compare their financial and academic trade-offs." : "Learn about stocks, ETFs, interest rates and bonds through your own portfolio."}</p></div>
       <div className="module-grid">
-        {visibleModules.map((module) => module.kind === "checkup" ? (() => {const post=module.data;return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"checkup",id:post.id,moduleNumber:post.moduleNumber})}><ModuleCover moduleNumber={post.moduleNumber} kindLabel="Financial checkup" submitted={!!post.submittedAt} art="checkup"/><div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Submitted":post.hasDraft?"Draft saved":"5 short questions"}</span></div></button>;})() : module.kind === "college" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={() => setOpen({ kind: post.spec?.responseVersion === 4 ? "education" : post.spec?.responseVersion === 3 ? "costs" : "college", id: post.id, moduleNumber: post.moduleNumber })}>
+        {visibleModules.map((module) => module.kind === "basics" ? (() => {const post=module.data;return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"basics",id:post.id,moduleNumber:post.moduleNumber})}><ModuleCover moduleNumber={post.moduleNumber} kindLabel="Banking basics" submitted={!!post.submittedAt} art="basics"/><div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Submitted":post.hasDraft?"Draft saved":"5 quick questions"}</span></div></button>;})() : module.kind === "checkup" ? (() => {const post=module.data;return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"checkup",id:post.id,moduleNumber:post.moduleNumber})}><ModuleCover moduleNumber={post.moduleNumber} kindLabel="Financial checkup" submitted={!!post.submittedAt} art="checkup"/><div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Submitted":post.hasDraft?"Draft saved":"5 short questions"}</span></div></button>;})() : module.kind === "college" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={() => setOpen({ kind: post.spec?.responseVersion === 4 ? "education" : post.spec?.responseVersion === 3 ? "costs" : "college", id: post.id, moduleNumber: post.moduleNumber })}>
           <ModuleCover moduleNumber={post.moduleNumber} kindLabel="College & career" submitted={!!post.submittedAt} art={post.spec?.responseVersion === 4 ? "education" : post.spec?.responseVersion === 3 ? "costs" : "college"} />
           <div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt ? "badge-paid" : "badge-due"}>{post.submittedAt ? "Submitted" : post.hasDraft ? "Draft saved" : post.hasEarlierSubmission ? "Earlier work saved · revised assignment" : "Not started"}</span></div>
         </button>; })() : module.kind === "bonds" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"bonds",id:post.id,moduleNumber:post.moduleNumber})}>
@@ -3279,7 +3284,7 @@ function TeacherModuleVisibility({ classId, refreshKey, onChanged }: { classId: 
     {err && <div className="error" role="alert">{err}</div>}
     {classId && !loaded && !err && <LoadingState label="Loading module visibility" kind="panel" />}
     {classId && loaded && modules.length === 0 && <p className="small">No published modules yet. Publish a sector sort or assignment first.</p>}
-    {classId && modules.length > 0 && (["banking", "investing", "college"] as const).map(route => <section className="module-route-visibility" key={route}><h3>{route === "banking" ? "Banking" : route === "college" ? "Is College Right for Me?" : "Investing"}</h3><div className="module-visibility-grid">{modules.filter(module => module.container === route).map((module) => <label key={module.key} className={hidden.has(module.key) ? "module-hidden" : ""}><input type="checkbox" checked={!hidden.has(module.key)} disabled={busy} onChange={() => toggle(module.key)} /><span><strong>Module {module.moduleNumber}</strong>{module.title}<small>{module.kind === "sort" ? "Sector practice" : module.postKind === "financial_checkup" ? "Financial checkup" : module.postKind === "college_pathways" ? "College & career" : module.postKind === "bond_mission" ? "Interest & bonds" : module.postKind === "etf_mission" ? "ETF mission" : "Portfolio mission"}</small></span></label>)}</div></section>)}
+    {classId && modules.length > 0 && (["banking", "investing", "college"] as const).map(route => <section className="module-route-visibility" key={route}><h3>{route === "banking" ? "Banking" : route === "college" ? "Is College Right for Me?" : "Investing"}</h3><div className="module-visibility-grid">{modules.filter(module => module.container === route).map((module) => <label key={module.key} className={hidden.has(module.key) ? "module-hidden" : ""}><input type="checkbox" checked={!hidden.has(module.key)} disabled={busy} onChange={() => toggle(module.key)} /><span><strong>Module {module.moduleNumber}</strong>{module.title}<small>{module.kind === "sort" ? "Sector practice" : module.postKind === "banking_basics" ? "Banking basics" : module.postKind === "financial_checkup" ? "Financial checkup" : module.postKind === "college_pathways" ? "College & career" : module.postKind === "bond_mission" ? "Interest & bonds" : module.postKind === "etf_mission" ? "ETF mission" : "Portfolio mission"}</small></span></label>)}</div></section>)}
     {classId && loaded && <div className="module-save-state" aria-live="polite">{busy ? "Saving…" : saved ? "Saved ✓" : `${modules.length - hidden.size} shown · ${hidden.size} hidden`}</div>}
     {loaded && drafts.length > 0 && <div className="module-draft-list"><strong>Upcoming assignment drafts</strong><p className="small">Drafts are already hidden from students. Publish one when you're ready; it will then appear in the numbered module list above, where each period can show or hide it.</p>{drafts.map((post) => <div className="module-draft-row" key={post.id}><span><b>{post.title}</b><small>{post.kind === "etf_mission" ? "ETF assignment" : "Portfolio assignment"} · {post.classId ? "one period" : "every period"} · draft</small></span><button className="ghost" onClick={() => { const desk = document.querySelector<HTMLDetailsElement>(".class-post-desk"); if (desk) { desk.open = true; desk.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>Manage draft</button></div>)}</div>}
   </div>;
@@ -3348,7 +3353,7 @@ function TeacherClassPosts({ classes, defaultClassId, onModulesChanged }: { clas
       {open === "etf_mission" && <p className="hint">Built-in evidence: two different current ETF holdings · an explanation of how each serves its goal.</p>}
       <div className="row"><button disabled={busy || title.trim().length < 2 || body.trim().length < 2} onClick={createPost}>Save draft</button><button className="ghost" onClick={() => setOpen("")}>Cancel</button></div>
     </div>}
-    {posts.length > 0 && <div className="class-post-list">{posts.map((post) => <div className="class-post-row" key={post.id}><div><span className="small">{post.kind === "announcement" ? "Announcement · message only" : post.kind === "financial_checkup" ? "Financial checkup · numbered module" : post.kind === "bond_mission" ? "Bond assignment · numbered module" : post.kind === "college_pathways" ? "College assignment" : post.kind === "etf_mission" ? "ETF assignment · numbered module" : "Portfolio assignment · numbered module"} · {post.classId ? classes.find((c) => c.id === post.classId)?.name || "One class" : "Every class"}</span><strong>{post.title}</strong></div><span className={post.status === "published" ? "badge-paid" : "badge-due"}>{post.status}</span><div className="row">{post.status !== "published" && <button disabled={busy} onClick={() => status(post.id, "published")}>Publish</button>}{post.status === "published" && <button className="ghost" disabled={busy} onClick={() => status(post.id, "draft")}>Unpublish</button>}{post.status !== "archived" && <button className="ghost" disabled={busy} onClick={() => status(post.id, "archived")}>Archive</button>}</div></div>)}</div>}
+    {posts.length > 0 && <div className="class-post-list">{posts.map((post) => <div className="class-post-row" key={post.id}><div><span className="small">{post.kind === "announcement" ? "Announcement · message only" : post.kind === "banking_basics" ? "Banking basics · numbered module" : post.kind === "financial_checkup" ? "Financial checkup · numbered module" : post.kind === "bond_mission" ? "Bond assignment · numbered module" : post.kind === "college_pathways" ? "College assignment" : post.kind === "etf_mission" ? "ETF assignment · numbered module" : "Portfolio assignment · numbered module"} · {post.classId ? classes.find((c) => c.id === post.classId)?.name || "One class" : "Every class"}</span><strong>{post.title}</strong></div><span className={post.status === "published" ? "badge-paid" : "badge-due"}>{post.status}</span><div className="row">{post.status !== "published" && <button disabled={busy} onClick={() => status(post.id, "published")}>Publish</button>}{post.status === "published" && <button className="ghost" disabled={busy} onClick={() => status(post.id, "draft")}>Unpublish</button>}{post.status !== "archived" && <button className="ghost" disabled={busy} onClick={() => status(post.id, "archived")}>Archive</button>}</div></div>)}</div>}
     </div>
   </details>;
 }

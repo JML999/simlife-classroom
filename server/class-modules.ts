@@ -7,7 +7,7 @@ export interface ClassModuleCatalogItem {
   kind: ClassModuleKind;
   id: string;
   title: string;
-  postKind?: "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup";
+  postKind?: "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup" | "banking_basics";
   createdAt: string;
   moduleNumber: number;
   container: "investing" | "college" | "banking";
@@ -21,16 +21,16 @@ export async function classModuleCatalog(classId: string | null): Promise<ClassM
     ? await q<any>(`SELECT id, title, created_at FROM sort_activities WHERE status = 'published' AND (class_id = ? OR class_id IS NULL)`, [classId])
     : await q<any>(`SELECT id, title, created_at FROM sort_activities WHERE status = 'published' AND class_id IS NULL`);
   const postRows = classId
-    ? await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup') AND (class_id = ? OR class_id IS NULL)`, [classId])
-    : await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup') AND class_id IS NULL`);
+    ? await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup', 'banking_basics') AND (class_id = ? OR class_id IS NULL)`, [classId])
+    : await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup', 'banking_basics') AND class_id IS NULL`);
   const counters = { investing: 0, college: 0, banking: 0 };
   return [
     ...sortRows.map((row) => ({ key: classModuleKey("sort", row.id), kind: "sort" as const, id: row.id, title: row.title, createdAt: row.created_at })),
-    ...postRows.map((row) => ({ key: classModuleKey("post", row.id), kind: "post" as const, id: row.id, title: row.title, postKind: row.kind as "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup", createdAt: row.created_at })),
+    ...postRows.map((row) => ({ key: classModuleKey("post", row.id), kind: "post" as const, id: row.id, title: row.title, postKind: row.kind as "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup" | "banking_basics", createdAt: row.created_at })),
   ]
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.key.localeCompare(b.key))
     .map(item => {
-      const container = "postKind" in item && item.postKind === "financial_checkup" ? "banking" : "postKind" in item && item.postKind === "college_pathways" ? "college" : "investing";
+      const container = "postKind" in item && ["financial_checkup","banking_basics"].includes(item.postKind ?? "") ? "banking" : "postKind" in item && item.postKind === "college_pathways" ? "college" : "investing";
       return { ...item, container, moduleNumber: ++counters[container] };
     });
 }
