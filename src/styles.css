@@ -1041,3 +1041,31 @@ table.sort-grid td.cell-none { background: repeating-linear-gradient(45deg, #f4f
 .bond-review-answer { margin: 20px 0; }
 .bond-written-answer { white-space: pre-wrap; }
 @media (max-width: 720px) { .bond-basics-grid, .bond-product-grid { grid-template-columns: minmax(0,1fr); gap: 16px; } .bond-module .panel-heading { flex-wrap: wrap; gap: 12px; } .bond-held-list small { margin-left: 0; } }
+
+/* Secondary account records stay below the everyday banking tools. */
+.banking-secondary-details { display:grid;gap:12px;margin:24px 0; }
+.banking-disclosure,.life-events-compact { border:1px solid var(--line,#d8d8ce);border-radius:16px;background:var(--paper,#fffefb); }
+.banking-disclosure>summary,.life-events-compact>summary { display:flex;align-items:center;gap:18px;padding:20px 24px;cursor:pointer;list-style:none; }
+.banking-disclosure>summary::-webkit-details-marker,.life-events-compact>summary::-webkit-details-marker { display:none; }
+.banking-disclosure>summary:before,.life-events-compact>summary:before { content:'›';font-size:25px;line-height:1;color:var(--olive,#585a3a); }
+.banking-disclosure[open]>summary:before,.life-events-compact[open]>summary:before { transform:rotate(90deg); }
+.banking-disclosure>summary>div { display:grid;gap:6px;flex:1;min-width:0; }
+.banking-disclosure>summary strong { font-size:18px; }
+.banking-disclosure>summary span,.life-events-compact>summary>span { font-size:13px;color:var(--muted,#6c6e61); }
+.banking-disclosure .details-toggle,.life-events-compact .details-toggle { margin-left:auto;white-space:nowrap; }
+.banking-disclosure-content { padding:0 24px 24px;border-top:1px solid var(--line,#d8d8ce); }
+.banking-disclosure-content>.panel { margin:0;padding:24px 0;border:0;box-shadow:none;background:transparent; }
+.school-decision-record { padding-top:20px;border-top:1px solid var(--line,#d8d8ce); }
+.school-decision-record h3 { margin:0 0 18px;font-family:var(--serif);font-size:24px; }
+.school-decision-record dl { display:grid;gap:16px;margin:0; }
+.school-decision-record dt { font-size:13px;color:var(--muted,#6c6e61);margin-bottom:5px; }
+.school-decision-record dd { margin:0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere; }
+.life-events-compact { margin-top:24px; }
+.life-events-compact>summary { padding:16px 20px; }
+.life-events-compact>summary strong { font-size:15px;flex:1; }
+.life-events-history { padding:0 24px 20px; }
+.life-events-history article { padding:16px 0;border-top:1px solid var(--line,#d8d8ce); }
+.life-events-history p { margin:8px 0;line-height:1.6; }
+.life-events-history time { font-size:12px;color:var(--muted,#6c6e61); }
+.banking-disclosure>summary:focus-visible,.life-events-compact>summary:focus-visible { outline:3px solid #879871;outline-offset:3px;border-radius:14px; }
+@media(max-width:600px){.banking-disclosure>summary,.life-events-compact>summary{padding:18px 16px;gap:12px;flex-wrap:wrap}.banking-disclosure .details-toggle,.life-events-compact .details-toggle{display:none}.banking-disclosure-content{padding:0 16px 20px}.life-events-compact>summary>span:first-of-type{flex-basis:70%}.life-events-history{padding:0 16px 16px}}

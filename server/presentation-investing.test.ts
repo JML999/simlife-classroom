@@ -18,6 +18,7 @@ before(async()=>{
  await db.initSchema();
  await db.run(`INSERT INTO users(id,name,role,created_at) VALUES ('pitch-teacher','Teacher','teacher',?)`,[db.nowIso()]);
  await activity.ensurePresentationAssignment();
+ await db.run(`UPDATE class_posts SET status='published' WHERE id=?`,[PRESENTATION_POST_ID]);
 });
 async function fixture(){
  const id=`pitch-${++serial}`;
@@ -34,7 +35,8 @@ test('drafts autosave while locked; future opening and hidden/unpublished module
  const f=await fixture(),student=f.ids[4];
  const post=(await getClassPost(PRESENTATION_POST_ID))!;
  await saveModuleDraft(post,student,f.response);
- assert.ok((await studentModuleDetail(student)).find(m=>m.id===post.id)?.status==='in_progress');
+ assert.ok(await db.one(`SELECT post_id FROM class_post_drafts WHERE post_id=? AND user_id=?`,[post.id,student]));
+ assert.equal((await studentModuleDetail(student)).some(m=>m.id===post.id),false);
  await assert.rejects(activity.investPresentation(student,f.response,quotes),/not opened/);
  f.config.opensAt='2099-01-01T00:00:00Z';await activity.configurePresentation(f.id,'pitch-teacher',f.config);
  assert.equal((await activity.presentationState(student)).open,false);
@@ -82,7 +84,8 @@ test('concurrent submits grant once, buy once and retain exact receipt on retry 
  const retry=await activity.investPresentation(student,f.response,{getQuote:async()=>{throw Error('No new quote needed');}});assert.deepEqual(retry.receipt,results[0].receipt);
  await assert.rejects(activity.investPresentation(student,{allocations:[]},quotes),/already final/);
  await assert.rejects(activity.savePresentationDraft(student,f.response),/already final/);
- assert.equal((await studentModuleDetail(student)).find(m=>m.id===PRESENTATION_POST_ID)?.status,'submitted');
+ assert.ok(await db.one(`SELECT id FROM class_post_submissions WHERE post_id=? AND user_id=?`,[PRESENTATION_POST_ID,student]));
+ assert.equal((await studentModuleDetail(student)).some(m=>m.id===PRESENTATION_POST_ID),false);
 });
 test('freeze and a teacher closing during quote fetch both prevent all purchases',async()=>{
  const f=await fixture();await open(f);const student=f.ids[4];
@@ -109,4 +112,17 @@ test('results are period-specific, hidden until reveal and do not change after s
  await db.run(`UPDATE users SET class_id=? WHERE id=?`,[other.id,student]);
  const retried=await activity.investPresentation(student,f.response,quotes);assert.equal(retried.deduped,true);
  assert.equal((await checkInvariant(student)).ok,true);
+});
+
+// Retiring the UI must also close the backend without deleting historical work.
+test('retirement archives existing activity, hides catalogs and setup, and preserves financial history',async()=>{
+ const before=await db.one(`SELECT COUNT(*) AS n FROM ledger`),receipts=await db.one(`SELECT COUNT(*) AS n FROM presentation_investing_receipts`),drafts=await db.one(`SELECT COUNT(*) AS n FROM class_post_drafts`);
+ await activity.ensurePresentationAssignment();await activity.ensurePresentationAssignment();
+ assert.equal((await getClassPost(PRESENTATION_POST_ID))?.status,'archived');
+ assert.equal((await (await import('./class-posts.js')).listClassPosts()).some(p=>p.id===PRESENTATION_POST_ID),false);
+ assert.equal((await (await import('./class-modules.js')).classModuleCatalog(null)).some(m=>m.id===PRESENTATION_POST_ID),false);
+ assert.deepEqual(await db.one(`SELECT COUNT(*) AS n FROM ledger`),before);assert.deepEqual(await db.one(`SELECT COUNT(*) AS n FROM presentation_investing_receipts`),receipts);assert.deepEqual(await db.one(`SELECT COUNT(*) AS n FROM class_post_drafts`),drafts);
+ assert.equal(await db.one(`SELECT class_id FROM presentation_investing_settings WHERE opens_at IS NOT NULL OR reveal<>0`),undefined);
+ await assert.rejects((await import('./class-posts.js')).setClassPostStatus(PRESENTATION_POST_ID,'published'),/retired/);
+ const user=await db.one<any>(`SELECT id FROM users WHERE role='student' LIMIT 1`);await assert.rejects(activity.presentationState(user!.id),/not found/);
 });

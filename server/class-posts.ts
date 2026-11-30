@@ -104,17 +104,19 @@ export async function getClassPost(id: string): Promise<ClassPost | null> {
 }
 
 export async function listClassPosts(opts: { classId?: string | null; publishedOnly?: boolean } = {}): Promise<ClassPost[]> {
-  const status = opts.publishedOnly ? " AND status = 'published'" : "";
+  const status = " AND kind <> 'presentation_investing'" + (opts.publishedOnly ? " AND status = 'published'" : "");
   const rows = opts.classId
     ? await q<any>(`SELECT * FROM class_posts WHERE (class_id = ? OR class_id IS NULL)${status} ORDER BY created_at DESC`, [opts.classId])
     : opts.classId === null
       ? await q<any>(`SELECT * FROM class_posts WHERE class_id IS NULL${status} ORDER BY created_at DESC`)
-      : await q<any>(`SELECT * FROM class_posts${opts.publishedOnly ? " WHERE status = 'published'" : ""} ORDER BY created_at DESC`);
+      : await q<any>(`SELECT * FROM class_posts WHERE kind <> 'presentation_investing'${opts.publishedOnly ? " AND status = 'published'" : ""} ORDER BY created_at DESC`);
   return rows.map(rowToPost);
 }
 
 export async function setClassPostStatus(id: string, status: "draft" | "published" | "archived"): Promise<void> {
-  if (!(await getClassPost(id))) throw new ClassPostError("NOT_FOUND", "Class post not found.");
+  const post = await getClassPost(id);
+  if (!post) throw new ClassPostError("NOT_FOUND", "Class post not found.");
+  if (post.kind === "presentation_investing" && status !== "archived") throw new ClassPostError("INVALID_INPUT", "This retired activity cannot be reopened.");
   await run(`UPDATE class_posts SET status = ? WHERE id = ?`, [status, id]);
 }
 

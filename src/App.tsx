@@ -1,9 +1,8 @@
-import { PresentationInvesting, TeacherPresentationInvesting } from "./PresentationInvesting";
 import { FinancialCheckup, CheckupReview } from "./FinancialCheckup";
 import { ClosedTrades } from "./ClosedTrades";
 import { BondAssignment, BondReview } from "./BondAssignment";
 import { EDUCATION_PATHS } from "../shared/education-paths";
-import { EducationAssignment, TeacherEducationControls, EducationLoanStatus, MonthlyBillingControls, MonthlyBillSchedule } from "./EducationAssignment";
+import { EducationAssignment, TeacherEducationControls, EducationBankingDetails, MonthlyBillingControls } from "./EducationAssignment";
 import { WheelFace, SPIN_DURATION } from "./SpinWheel";
 import { useModuleDraft } from "./use-module-draft";
 import { COLLEGE_COST_LINKS, COLLEGE_COST_FIELDS, emptyCollegeCosts, collegeCostRouteDone, type CostRoute, type CollegeCostsResponse } from "../shared/college-costs.js";
@@ -519,23 +518,15 @@ function OnboardingCard({ state, onDone }: { state: any; onDone: () => void }) {
 function StudentDashboard({ me, portfolio, onOpen, onChanged }: { me: Me; portfolio: Portfolio | null; onOpen: (section: "dashboard" | "banking" | "investing") => void; onChanged: () => void }) {
   const [bank, setBank] = useState<any>(null);
   const [bankError, setBankError] = useState("");
-  const [lifeEvents, setLifeEvents] = useState<any[]>([]);
   const loadBank = useCallback(() => api<any>("/api/bank").then((result) => { setBank(result); setBankError(""); }).catch((e: any) => setBankError(e.message)), []);
   useEffect(() => { loadBank(); }, [loadBank, me.user.job_title, me.user.job_pay_cents, me.user.car_payment_cents]);
   useEffect(() => { window.addEventListener("focus", loadBank); return () => window.removeEventListener("focus", loadBank); }, [loadBank]);
-  useEffect(() => {
-    const loadEvents = () => { void api<any>("/api/life-events", { cache: "no-store" }).then((r) => setLifeEvents(r.events)).catch(() => {}); };
-    loadEvents(); window.addEventListener("focus", loadEvents);
-    return () => window.removeEventListener("focus", loadEvents);
-  }, []);
   const unpaid = (bank?.bills || []).filter((b: any) => b.status !== "paid");
   const bankTotal = Number(bank?.checkingCents || 0) + Number(bank?.savingsCents || 0);
   const total = bankTotal + Number(portfolio?.portfolioCents || 0);
   const checkingActivity = (bank?.recent || []).filter((e: any) => Number(e.checking_leg) !== 0);
   return <div className="dashboard-experience">
     <div className="page-intro"><div><div className="eyebrow">{me.class?.name}</div><h2>Your money at a glance</h2><p>See what is available, what is due, and what you can put to work.</p></div><div className="teacher-summary"><strong>{money(total)}</strong><span>total simulated funds</span></div></div>
-    {lifeEvents[0] && <div className="notice life-event-student-note"><strong>Life event: {lifeEvents[0].title}</strong><span>{lifeEvents[0].description}{lifeEvents[0].newJobTitle ? ` New job: ${lifeEvents[0].newJobTitle} at ${money(lifeEvents[0].newPayCents)} per paycheck.` : ""}</span></div>}
-    {bank && <><EducationLoanStatus decision={bank.education} /><MonthlyBillSchedule schedule={bank.monthlyBilling} /></>}
     <div className="cards dashboard-cards">
       <button className="card dashboard-card" onClick={() => onOpen("dashboard")}><div className="label">Checking</div><div className="value">{bank ? money(bank.checkingCents) : bankError ? "—" : <Skeleton className="skeleton-value" />}</div><div className="sub">{bank ? `${unpaid.length} unpaid bill${unpaid.length === 1 ? "" : "s"} →` : "Bills and spending"}</div></button>
       <button className="card dashboard-card" onClick={() => onOpen("dashboard")}><div className="label">Savings</div><div className="value">{bank ? money(bank.savingsCents) : bankError ? "—" : <Skeleton className="skeleton-value" />}</div><div className="sub">Move and grow money →</div></button>
@@ -547,6 +538,7 @@ function StudentDashboard({ me, portfolio, onOpen, onChanged }: { me: Me; portfo
       <MoveMoneyPanel bank={bank} reloadBank={loadBank} onChanged={onChanged} />
       <SavingsProjection interest={bank.savingsInterest} savingsCents={bank.savingsCents} />
     </div> : !bankError && <LoadingState label="Loading banking tools" kind="cards" />}
+    {bank && <EducationBankingDetails decision={bank.education} schedule={bank.monthlyBilling} />}
     <div className="bank-panel activity-panel">
       <div className="bank-panel-title"><div className="transfer-icon">🧾</div><div><span className="bank-kicker">Checking account</span><h2>Transaction overview</h2></div><span className="mail-count">{checkingActivity.length} entr{checkingActivity.length === 1 ? "y" : "ies"}</span></div>
       <p className="bank-hint">Every checking deposit, bill payment, and transfer — the same record your teacher sees.</p>
@@ -567,6 +559,19 @@ function StudentDashboard({ me, portfolio, onOpen, onChanged }: { me: Me; portfo
       </table></div>}
     </div>
   </div>;
+}
+
+function CompactLifeEvents({ events }: { events: any[] }) {
+  if (!events.length) return null;
+  const latest = events[0];
+  return <details className="life-events-compact">
+    <summary><span>Life events</span><strong>{latest.title}</strong><span className="details-toggle" aria-hidden="true">Details</span></summary>
+    <div className="life-events-history">{events.slice(0, 5).map((event, index) => <article key={event.id || index}>
+      <strong>{event.title}</strong><p>{event.description}</p>
+      {event.newJobTitle && <p>New job: {event.newJobTitle} · {money(event.newPayCents)} per paycheck</p>}
+      {event.createdAt && <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleDateString()}</time>}
+    </article>)}</div>
+  </details>;
 }
 
 function describeBankEntry(e: any): string {
@@ -778,9 +783,7 @@ function StudentBanking({ me, onChanged, onOpenInvesting }: { me: Me; onChanged:
         </div>
         <div className="wallet-art" aria-hidden="true"><span>💵</span><strong>👛</strong><i>★</i></div>
       </div>
-      {lifeEvents[0] && <div className="notice life-event-student-note"><strong>Life event: {lifeEvents[0].title}</strong><span>{lifeEvents[0].description}{lifeEvents[0].newJobTitle ? ` New job: ${lifeEvents[0].newJobTitle} at ${money(lifeEvents[0].newPayCents)} per paycheck.` : ""}</span></div>}
       <WageClaimStatus claims={bank?.garnishments || []} />
-      {bank && <><EducationLoanStatus decision={bank.education} /><MonthlyBillSchedule schedule={bank.monthlyBilling} /></>}
       {unpaidTotal > 0 && (
         <div className="money-reminder" role="note"><span>🔔</span><div><strong>{money(unpaidTotal)} is still spoken for</strong><p>You have {unpaid.length} unpaid bill{unpaid.length === 1 ? "" : "s"}. Your checking balance is not the same as money available to invest.</p></div></div>
       )}
@@ -839,6 +842,8 @@ function StudentBanking({ me, onChanged, onOpenInvesting }: { me: Me; onChanged:
           </tbody></table>
         </div>
       )}
+
+      <CompactLifeEvents events={lifeEvents} />
 
       {selectedBill && <div className="bank-modal-overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedBill(null); }}>
         <div className="bank-modal" role="dialog" aria-modal="true" aria-labelledby="mail-title">
@@ -2191,14 +2196,14 @@ function TeacherBanking({ periodBar, classId, classes, onChanged, onOpenStudent 
 
 // Shared frame for module cards; each activity has its own illustration.
 function ModuleCover({ moduleNumber, kindLabel, submitted, art }: {
-  moduleNumber?: number; kindLabel: string; submitted?: boolean; art: "sort" | "portfolio" | "etf" | "college" | "costs" | "education" | "bonds" | "pitch" | "checkup";
+  moduleNumber?: number; kindLabel: string; submitted?: boolean; art: "sort" | "portfolio" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup";
 }) {
   return (
     <div className={`module-cover${art === "etf" ? " module-cover-etf" : ""}`}>
       <span className="module-kind">{moduleNumber ? `Module ${moduleNumber} · ${kindLabel}` : kindLabel}</span>
       {submitted && <span className="module-complete">Submitted ✓</span>}
       <div className="module-cover-art" aria-hidden="true">
-        {art === "checkup" ? <img src="/module-art/financial-checkup.svg" alt="" /> : art === "pitch" ? <img src="/module-art/presentation-investing.svg" alt="" /> : art === "bonds" ? <img src="/module-art/bonds.svg" alt="" /> : art === "education" ? <img src="/module-art/education-decision.svg" alt="" /> : art === "costs" ? <img src="/module-art/college-costs.svg" alt="" /> : art === "college" ? <img src="/module-art/college-paths.svg" alt="" /> : art === "etf" ? <img src="/module-art/two-etf-goals.svg" alt="" /> : art === "sort" ? (
+        {art === "checkup" ? <img src="/module-art/financial-checkup.svg" alt="" /> : art === "bonds" ? <img src="/module-art/bonds.svg" alt="" /> : art === "education" ? <img src="/module-art/education-decision.svg" alt="" /> : art === "costs" ? <img src="/module-art/college-costs.svg" alt="" /> : art === "college" ? <img src="/module-art/college-paths.svg" alt="" /> : art === "etf" ? <img src="/module-art/two-etf-goals.svg" alt="" /> : art === "sort" ? (
           <svg viewBox="0 0 280 132" fill="none">
             <circle cx="140" cy="32" r="18" fill="#f4e7c4" stroke="#585a3a" strokeWidth="3" />
             <text x="140" y="39" textAnchor="middle" fontSize="20" fill="#585a3a" style={{ fontFamily: "var(--serif)", fontWeight: 600 }}>$</text>
@@ -2248,7 +2253,7 @@ function ModuleHead({ moduleNumber, kind, title, detail, onBack }: {
 function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: () => void; onCareerChanged: () => void }) {
   const [activities, setActivities] = useState<any[] | null>(null);
   const [posts, setPosts] = useState<any[] | null>(null);
-  const [open, setOpen] = useState<{ kind: "sort" | "mission" | "etf" | "college" | "costs" | "education" | "bonds" | "pitch" | "checkup"; id: string; moduleNumber?: number } | null>(null);
+  const [open, setOpen] = useState<{ kind: "sort" | "mission" | "etf" | "college" | "costs" | "education" | "bonds" | "checkup"; id: string; moduleNumber?: number } | null>(null);
   const [err, setErr] = useState("");
 
   const load = useCallback(async () => {
@@ -2266,7 +2271,6 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
   if (open?.kind === "sort") return <SortActivity id={open.id} moduleNumber={open.moduleNumber} onBack={close} />;
   if (open?.kind === "mission") return <PortfolioMission id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
   if (open?.kind === "etf") return <EtfMission id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
-  if (open?.kind === "pitch") return <PresentationInvesting onBack={close} />;
   if (open?.kind === "checkup") return <FinancialCheckup key={open.id} id={open.id} moduleNumber={open.moduleNumber} onBack={close} />;
   if (open?.kind === "bonds") return <BondAssignment id={open.id} moduleNumber={open.moduleNumber} onBack={close} onOpenInvesting={onOpenInvesting} />;
 
@@ -2277,13 +2281,11 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
   const announcements = posts?.filter((post) => post.kind === "announcement") ?? [];
   const missions = posts?.filter((post) => post.kind === "portfolio_mission") ?? [];
   const etfMissions = posts?.filter((post) => post.kind === "etf_mission") ?? [];
-  const pitchPosts = posts?.filter(post => post.kind === "presentation_investing") ?? [];
   const checkupPosts = posts?.filter(post => post.kind === "financial_checkup") ?? [];
   const bondMissions = posts?.filter((post) => post.kind === "bond_mission") ?? [];
   const collegePosts = posts?.filter(post => post.kind === "college_pathways") ?? [];
   const modules = [
     ...checkupPosts.map(post => ({kind:"checkup" as const,moduleNumber:post.moduleNumber,createdAt:post.createdAt,data:post})),
-    ...pitchPosts.map(post => ({ kind: "pitch" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
     ...collegePosts.map(post => ({ kind: "college" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
     ...missions.map((post) => ({ kind: "mission" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
     ...etfMissions.map((post) => ({ kind: "etf" as const, moduleNumber: post.moduleNumber, createdAt: post.createdAt, data: post })),
@@ -2319,9 +2321,6 @@ function ClassSection({ onOpenInvesting, onCareerChanged }: { onOpenInvesting: (
         {visibleModules.map((module) => module.kind === "checkup" ? (() => {const post=module.data;return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"checkup",id:post.id,moduleNumber:post.moduleNumber})}><ModuleCover moduleNumber={post.moduleNumber} kindLabel="Financial checkup" submitted={!!post.submittedAt} art="checkup"/><div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Submitted":post.hasDraft?"Draft saved":"5 short questions"}</span></div></button>;})() : module.kind === "college" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={() => setOpen({ kind: post.spec?.responseVersion === 4 ? "education" : post.spec?.responseVersion === 3 ? "costs" : "college", id: post.id, moduleNumber: post.moduleNumber })}>
           <ModuleCover moduleNumber={post.moduleNumber} kindLabel="College & career" submitted={!!post.submittedAt} art={post.spec?.responseVersion === 4 ? "education" : post.spec?.responseVersion === 3 ? "costs" : "college"} />
           <div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt ? "badge-paid" : "badge-due"}>{post.submittedAt ? "Submitted" : post.hasDraft ? "Draft saved" : post.hasEarlierSubmission ? "Earlier work saved · revised assignment" : "Not started"}</span></div>
-        </button>; })() : module.kind === "pitch" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"pitch",id:post.id,moduleNumber:post.moduleNumber})}>
-          <ModuleCover moduleNumber={post.moduleNumber} kindLabel="Presentation day" submitted={!!post.submittedAt} art="pitch" />
-          <div className="module-card-body"><span className="eyebrow">Presentation day</span><h3>{post.title}</h3><p>{post.summary}</p><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Investments complete":post.hasDraft?"Allocation saved":"Plan your $500"}</span></div>
         </button>; })() : module.kind === "bonds" ? (() => { const post = module.data; return <button key={`post:${post.id}`} className="module-card" onClick={()=>setOpen({kind:"bonds",id:post.id,moduleNumber:post.moduleNumber})}>
           <ModuleCover moduleNumber={post.moduleNumber} kindLabel="Interest & bonds" submitted={!!post.submittedAt} art="bonds" />
           <div className="module-card-body"><h3>{post.title}</h3><p>{post.summary}</p><div className="module-progress-line"><span>5 quick questions</span><span>{post.mission?.bonds.length??0} bond ETFs held</span></div><span className={post.submittedAt?"badge-paid":"badge-due"}>{post.submittedAt?"Submitted":post.hasDraft?"Draft saved":"Not submitted"}</span></div>
@@ -3484,7 +3483,6 @@ function TeacherClass({ classes, classId, periodBar, roster, moduleProgress, onO
       {err && <div className="error" role="alert">{err}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
 
-      {classId && <TeacherPresentationInvesting key={classId} classId={classId} />}
       <TeacherModuleVisibility classId={classId} refreshKey={moduleRevision} onChanged={onDashboardChanged} />
 
       <div className="panel class-module-roster">

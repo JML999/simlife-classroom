@@ -21,8 +21,8 @@ export async function classModuleCatalog(classId: string | null): Promise<ClassM
     ? await q<any>(`SELECT id, title, created_at FROM sort_activities WHERE status = 'published' AND (class_id = ? OR class_id IS NULL)`, [classId])
     : await q<any>(`SELECT id, title, created_at FROM sort_activities WHERE status = 'published' AND class_id IS NULL`);
   const postRows = classId
-    ? await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'presentation_investing', 'financial_checkup') AND (class_id = ? OR class_id IS NULL)`, [classId])
-    : await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'presentation_investing', 'financial_checkup') AND class_id IS NULL`);
+    ? await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup') AND (class_id = ? OR class_id IS NULL)`, [classId])
+    : await q<any>(`SELECT id, kind, title, created_at FROM class_posts WHERE status = 'published' AND kind IN ('portfolio_mission', 'etf_mission', 'college_pathways', 'bond_mission', 'financial_checkup') AND class_id IS NULL`);
   const counters = { investing: 0, college: 0, banking: 0 };
   return [
     ...sortRows.map((row) => ({ key: classModuleKey("sort", row.id), kind: "sort" as const, id: row.id, title: row.title, createdAt: row.created_at })),

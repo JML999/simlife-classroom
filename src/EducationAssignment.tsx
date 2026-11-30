@@ -101,6 +101,27 @@ export function TeacherEducationControls({classId}:{classId:string}) {
   return <section className="panel teacher-education"><span className="eyebrow">After Black Monday</span><h3>Education & career decisions</h3><p>Let students compare the five paths in College Module 3. Open decisions when you are ready for their one official choice and career spin. Opening this does not change anyone’s account by itself.</p>{error&&<p className="error">{error}</p>}{data?<><button disabled={busy} onClick={toggle}>{busy?"Saving…":data.enabled?"Close career decisions":"Open career decisions for this period"}</button><p className="small">{data.enabled?"Decisions are open. A student’s official choice changes their job and starts their loan bills.":"Decisions are closed. Students can still view the module, autosave, and submit unfinished work."}</p>{data.decisions?.length>0&&<details><summary>Recorded choices · {data.decisions.length}</summary>{data.decisions.map((d:any)=><p key={d.user_id}><strong>{d.name}</strong> · {EDUCATION_PATHS.find(p=>p.id===d.route_id)?.title} · {JSON.parse(d.outcome).title}</p>)}</details>}</>:<p role="status">Loading decision controls…</p>}</section>;
 }
 
+export function EducationBankingDetails({ decision, schedule }: { decision: any; schedule: any }) {
+  const loan = !!decision?.terms?.principalCents;
+  const summary = !decision ? "No school decision yet" : loan ? `${money(decision.terms.monthlyCents)} monthly payment` : "No student loan";
+  return <div className="banking-secondary-details">
+    <details className="banking-disclosure education-disclosure">
+      <summary><div><strong>Student loans & school decision</strong><span>{summary}{decision?.billing?.overdueCents > 0 ? ` · ${money(decision.billing.overdueCents)} overdue` : ""}</span></div><span className="details-toggle" aria-hidden="true">View details</span></summary>
+      <div className="banking-disclosure-content"><EducationLoanStatus decision={decision} />
+        {decision && <section className="school-decision-record"><h3>Your saved school decision</h3><dl>
+          <div><dt>Path</dt><dd>{decision.terms.title}</dd></div>
+          {loan && <div><dt>School</dt><dd>{decision.terms.school}</dd></div>}
+          <div><dt>Career outcome at your decision</dt><dd>{decision.outcome.title} · {money(decision.outcome.weeklyCents)} per weekly paycheck</dd></div>
+          {decision.reason && <div><dt>Your reason</dt><dd>{decision.reason}</dd></div>}
+          {decision.terms.signature && <div><dt>Signed by</dt><dd>{decision.terms.signature}</dd></div>}
+          <div><dt>Decision date</dt><dd>{new Date(decision.createdAt).toLocaleDateString("en-US", { timeZone: "America/New_York" })}</dd></div>
+        </dl><p className="small">This records your original decision. Your current job and pay may have changed since then.</p></section>}
+      </div>
+    </details>
+    {schedule?.enabled && <details className="banking-disclosure"><summary><div><strong>Housing & car payment schedule</strong><span>Monthly due dates and assigned amounts</span></div><span className="details-toggle" aria-hidden="true">View details</span></summary><div className="banking-disclosure-content"><MonthlyBillSchedule schedule={schedule} /></div></details>}
+  </div>;
+}
+
 export function EducationLoanStatus({ decision }: { decision: any }) {
   if (!decision) return <section className="panel education-bank-status education-bank-pending"><span className="eyebrow">School decision</span><h3>No student loan yet</h3><p>Your loan starts only after you sign and choose a school path in College Module 3. Saved drafts and worksheet submissions do not create debt.</p><p className="small">You can also choose Keep working and take no education loan.</p></section>;
   if (!decision.terms?.principalCents) return <section className="panel education-bank-status"><span className="eyebrow">School decision saved</span><h3>No student loan</h3><p>You chose to keep working. Your education loan balance and monthly payment are $0.</p></section>;

@@ -7,8 +7,10 @@ import { MICRO, costFor } from "./ledger.js";
 const fail = (message: string, code: ClassPostError["code"] = "INVALID_INPUT"): never => { throw new ClassPostError(code, message); };
 export async function ensurePresentationAssignment() {
   await run(`INSERT INTO class_posts(id,kind,class_id,title,summary,body,spec,hero_url,status,created_at)
-    VALUES (?,'presentation_investing',NULL,?,?,?,'{}','/module-art/presentation-investing.svg','published',?) ON CONFLICT(id) DO NOTHING`,
+    VALUES (?,'presentation_investing',NULL,?,?,?,'{}','/module-art/presentation-investing.svg','archived',?) ON CONFLICT(id) DO NOTHING`,
     [PRESENTATION_POST_ID, "Buy or Bye: Class Investment Day", "Listen to the pitches. Divide $500 among at least three presented companies.", "Build one $500 allocation across the presentation week. Your choices autosave. Final submission stays locked until your teacher opens it. Then review and confirm one set of purchases.", nowIso()]);
+  await run(`UPDATE class_posts SET status='archived' WHERE id=? AND status<>'archived'`, [PRESENTATION_POST_ID]);
+  await run(`UPDATE presentation_investing_settings SET opens_at=NULL,reveal=0 WHERE opens_at IS NOT NULL OR reveal<>0`);
 }
 export function cleanPresentationResponse(value: any): PresentationResponse {
   if (!Array.isArray(value?.allocations) || value.allocations.length > 100) fail("Enter an allocation list.");
