@@ -1,3 +1,5 @@
+import { cleanCheckup } from "./financial-checkup.js";
+import { checkupParts } from "../shared/financial-checkup.js";
 import { loadDirectory } from "./quotes.js";
 import { educationState } from "./education.js";
 import { bondMissionState, bondAnswerEvidence, cleanBondResponse } from "./bonds.js";
@@ -35,7 +37,7 @@ export interface ModuleSummary {
   id: string;
   moduleNumber: number;
   title: string;
-  container?: "investing" | "college";
+  container?: "investing" | "college" | "banking";
   status: ModuleStatus;
   partsDone: number;
   partsTotal: number;
@@ -236,6 +238,11 @@ export async function studentModuleDetail(userId: string): Promise<ModuleSummary
         const draft=await collegeDraftFor(post.id,userId),response=submission?.response??draft?.response??{allocations:[]};
         const allocated=(response.allocations||[]).reduce((sum:number,p:any)=>sum+p.cents,0);
         out.push({...mod,status:submission?"submitted":draft?"in_progress":"not_started",partsDone:Math.min(500,allocated/100),partsTotal:500,partsLabel:"answers",detail:{missionKind:"presentation_investing",submittedAt:submission?.createdAt??null,draftAt:draft?.updatedAt??null,response,evidence:submission?.evidence}});
+        continue;
+      }
+      if (post.kind === "financial_checkup") {
+        const response = submission?.response ?? draft?.response ?? null;
+        out.push({...mod,status:submission?"submitted":draft?"in_progress":"not_started",partsDone:checkupParts(cleanCheckup(response)),partsTotal:5,partsLabel:"answers",detail:{missionKind:"financial_checkup",submittedAt:submission?.createdAt??null,draftAt:draft?.updatedAt??null,response,evidence:submission?.evidence}});
         continue;
       }
       if (post.kind === "bond_mission") {
