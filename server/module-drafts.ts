@@ -5,12 +5,14 @@ import { type ClassPost, ClassPostError } from "./class-posts.js";
 import { one, run, nowIso } from "./db.js";
 import { classModuleKey, hiddenClassModuleKeys } from "./class-modules.js";
 import { saveCollegeDraft } from "./college.js";
+import { savePracticeDraft } from "./banking-practice.js";
 import { saveBankingDraft } from "./banking-basics.js";
 import { saveCheckupDraft } from "./financial-checkup.js";
 import { saveBondDraft } from "./bonds.js";
 export async function saveModuleDraft(post: ClassPost, userId: string, value: any) {
   if (post.kind === "presentation_investing" && post.id === PRESENTATION_POST_ID) return savePresentationDraft(userId, value);
   if (post.kind === "college_pathways") return saveCollegeDraft(post, userId, value);
+  if (post.kind === "banking_practice") return savePracticeDraft(post,userId,value);
   if (post.kind === "banking_basics") return saveBankingDraft(post,userId,value);
   if (post.kind === "financial_checkup") return saveCheckupDraft(post,userId,value);
   if (post.kind === "bond_mission") return saveBondDraft(post, userId, value);

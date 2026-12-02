@@ -1,3 +1,5 @@
+import { cleanPractice, practiceKind } from "./banking-practice.js";
+import { practiceEvidence } from "../shared/banking-practice.js";
 import { cleanBankingResponse, bankingEvidence } from "./banking-basics.js";
 import { cleanCheckup } from "./financial-checkup.js";
 import { checkupParts } from "../shared/financial-checkup.js";
@@ -240,6 +242,11 @@ export async function studentModuleDetail(userId: string): Promise<ModuleSummary
         const allocated=(response.allocations||[]).reduce((sum:number,p:any)=>sum+p.cents,0);
         out.push({...mod,status:submission?"submitted":draft?"in_progress":"not_started",partsDone:Math.min(500,allocated/100),partsTotal:500,partsLabel:"answers",detail:{missionKind:"presentation_investing",submittedAt:submission?.createdAt??null,draftAt:draft?.updatedAt??null,response,evidence:submission?.evidence}});
         continue;
+      }
+      if (post.kind === "banking_practice") {
+        const response=submission?.response??draft?.response??null;
+        const evidence=submission?.evidence??practiceEvidence(practiceKind(post),cleanPractice(post,response));
+        out.push({...mod,status:submission?"submitted":draft?"in_progress":"not_started",partsDone:evidence.answered,partsTotal:evidence.total,partsLabel:"answers",detail:{missionKind:"banking_practice",practice:practiceKind(post),submittedAt:submission?.createdAt??null,draftAt:draft?.updatedAt??null,response,evidence:submission?.evidence}});continue;
       }
       if (post.kind === "banking_basics") {
         const response = submission?.response ?? draft?.response ?? null;

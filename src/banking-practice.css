@@ -1,0 +1,31 @@
+.bank-practice-module .panel { padding:clamp(22px,3vw,32px); }
+.bank-practice-module .panel h3 { margin:0 0 18px;font-family:var(--serif);font-size:26px; }
+.bank-practice-module p { line-height:1.65; }
+.practice-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px; }
+.bank-practice-module .field { display:flex;flex-direction:column;gap:12px;margin:0;min-width:0; }
+.bank-practice-module .field>label { font:inherit;letter-spacing:normal;text-transform:none;line-height:1.55; }
+.bank-practice-module .field .hint { margin:0;font-size:13px; }
+.practice-privacy { background:#eff2e6;padding:14px 18px;border-radius:10px; }
+.practice-reference dl { display:flex;gap:24px;flex-wrap:wrap;margin-bottom:24px; }
+.practice-reference dt { font-size:12px;color:#6c6e61;margin-bottom:6px; }
+.practice-reference dd { margin:0; }
+.practice-check { background:#fcfbf4;border:2px solid #b9bda6;border-radius:12px;padding:24px;color:#2f3428;overflow-wrap:anywhere; }
+.practice-check-warning { font-size:11px;font-weight:700;letter-spacing:.08em;color:#72785b;margin-bottom:18px; }
+.practice-check-top,.practice-check-date,.practice-check-payee,.practice-check-bottom,.practice-check-numbers { display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap; }
+.practice-check-top { margin-bottom:20px; }
+.practice-check-date { justify-content:flex-end;margin-bottom:22px; }
+.practice-check-payee,.practice-check-words { margin-bottom:24px;line-height:1.7; }
+.practice-check-payee b { flex:1;min-width:120px;border-bottom:1px solid #b9bda6; }
+.practice-check-words { display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid #b9bda6; }
+.practice-check-bank { display:block;margin-bottom:24px; }
+.practice-check-bottom>div { display:grid;gap:6px; }
+.practice-check-bottom span { font-size:12px;color:#6c6e61; }
+.practice-check-numbers { border-top:1px solid #b9bda6;margin-top:24px;padding-top:18px; }
+.practice-check-numbers>div { display:grid;gap:6px; }
+.practice-check-numbers b { font-family:monospace;font-size:19px;letter-spacing:1px; }
+.practice-check-numbers span { font-size:12px; }
+.practice-feedback { margin-bottom:24px; }
+.practice-feedback summary { font-weight:700;cursor:pointer;line-height:1.6; }
+.practice-feedback section,.practice-review-field { margin-top:20px;padding-top:20px;border-top:1px solid #d5d8c9; }
+.bank-practice-module .practice-submit { position:static;gap:18px;flex-wrap:wrap; }
+@media(max-width:650px){.practice-fields{grid-template-columns:1fr}.practice-check{padding:16px}.practice-check-payee{display:grid}.practice-check-words{display:block}.practice-check-words span{display:block;font-size:12px}.practice-check-numbers{display:grid;gap:16px}.practice-submit button{width:100%}}

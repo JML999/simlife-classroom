@@ -12,7 +12,7 @@ import { ROOT } from "./env.js";
 import { holdingsFor } from "./ledger.js";
 import { newId, nowIso, one, q, run } from "./db.js";
 
-export type ClassPostKind = "announcement" | "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup" | "banking_basics";
+export type ClassPostKind = "announcement" | "portfolio_mission" | "etf_mission" | "college_pathways" | "bond_mission" | "presentation_investing" | "financial_checkup" | "banking_basics" | "banking_practice";
 
 export class ClassPostError extends Error {
   code: "NOT_FOUND" | "INVALID_INPUT" | "NOT_READY";
