@@ -1,3 +1,4 @@
+import {BankAccountDetails} from "./BankAccountDetails";
 import { BankingPractice, PracticeReview } from "./BankingPractice";
 import { BankingBasics, BankingBasicsReview } from "./BankingBasics";
 import { FinancialCheckup, CheckupReview } from "./FinancialCheckup";
@@ -535,6 +536,7 @@ function StudentDashboard({ me, portfolio, onOpen, onChanged }: { me: Me; portfo
       <button className="card dashboard-card" onClick={() => onOpen("investing")}><div className="label">Investments</div><div className="value">{portfolio ? money(portfolio.portfolioCents) : <Skeleton className="skeleton-value" />}</div><div className="sub">Review your portfolio →</div></button>
       <div className="card"><div className="label">Job and pay</div><div className="value dashboard-job">{me.user.job_title || "Not assigned"}</div><div className="sub">{me.user.job_pay_cents == null ? "Pay not set" : `${money(me.user.job_pay_cents)} per paycheck`}</div></div>
     </div>
+    <BankAccountDetails />
     {bankError && <div className="error" role="alert">{bankError} <button className="ghost" onClick={() => void loadBank()}>Try again</button></div>}
     {bank ? <div className="bank-dashboard-grid">
       <MoveMoneyPanel bank={bank} reloadBank={loadBank} onChanged={onChanged} />

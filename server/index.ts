@@ -1,3 +1,4 @@
+import {bankDetailsFor} from "./bank-details.js";
 import { dailyStatementRefresh } from "./statement-refresh.js";
 import { ensurePresentationAssignment, presentationState, configurePresentation, teacherPresentationState, investPresentation } from "./presentation-investing.js";
 import { PRESENTATION_POST_ID } from "../shared/presentation-investing.js";
@@ -1186,6 +1187,13 @@ app.put("/api/teacher/classes/:id/modules", requireCurrentTeacher, async (req, r
     if (String(err?.message) === "Class not found.") { res.status(404).json({ error: err.message }); return; }
     throw err;
   }
+});
+
+app.get("/api/bank/details", requireAuth, async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  const user=await currentUser(req);
+  if(!user||user.role!=="student"){res.status(403).json({error:"Student access only."});return;}
+  try{res.json(await bankDetailsFor(user.id));}catch(err){if(err instanceof ClassPostError){res.status(404).json({error:err.message});return;}throw err;}
 });
 
 app.get("/api/bank", requireAuth, async (req, res) => {

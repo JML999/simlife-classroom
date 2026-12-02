@@ -265,6 +265,12 @@ export async function initSchema(): Promise<void> {
       interest_accrued_at TEXT,
       created_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS simulated_bank_details (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      routing_number TEXT NOT NULL,
+      account_number TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL
+    )`,
     // Append-only bank journal. Each row carries signed checking + savings
     // legs (a checking→savings transfer is one row: -x checking, +x savings).
     // Invariant per user: checking == SUM(checking_leg), savings == SUM(savings_leg).

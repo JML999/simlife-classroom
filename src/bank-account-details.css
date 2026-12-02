@@ -1,0 +1,10 @@
+.account-details { margin:18px 0 24px;border:1px solid #d4d7c8;border-radius:14px;background:#fffefb; }
+.account-details summary { padding:20px 24px;cursor:pointer;line-height:1.6; }
+.account-details summary>span { margin-left:18px;color:#6c6e61;font-size:13px; }
+.account-details-body { padding:0 24px 20px; }
+.account-details-body dl { display:flex;gap:24px;flex-wrap:wrap;margin:10px 0 24px; }
+.account-details-body dt,.account-number-row span { display:block;font-size:13px;color:#6c6e61;margin-bottom:8px; }
+.account-details-body dd { margin:0; }
+.account-number-row { display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;padding:20px 0;border-top:1px solid #d4d7c8; }
+.account-number-row strong { font-family:monospace;font-size:21px;letter-spacing:1px; }
+@media(max-width:600px){.account-details summary>span{display:block;margin:6px 0 0}.account-details summary{padding:18px}.account-details-body{padding:0 18px 20px}.account-number-row .row{gap:8px;flex-wrap:wrap}}

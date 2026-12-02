@@ -29,3 +29,7 @@
 .practice-feedback section,.practice-review-field { margin-top:20px;padding-top:20px;border-top:1px solid #d5d8c9; }
 .bank-practice-module .practice-submit { position:static;gap:18px;flex-wrap:wrap; }
 @media(max-width:650px){.practice-fields{grid-template-columns:1fr}.practice-check{padding:16px}.practice-check-payee{display:grid}.practice-check-words{display:block}.practice-check-words span{display:block;font-size:12px}.practice-check-numbers{display:grid;gap:16px}.practice-submit button{width:100%}}
+.deposit-slip-identity { display:flex;flex-wrap:wrap;gap:24px;margin:20px 0 24px;padding-bottom:22px;border-bottom:1px solid #d5d8c9; }
+.deposit-slip-identity>div { display:grid;gap:8px; }
+.deposit-slip-identity span { font-size:13px;color:#6c6e61; }
+.practice-definitions .field+.field { margin-top:24px; }

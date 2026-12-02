@@ -1,3 +1,4 @@
+import {bankDetailsFor} from "./bank-details.js";
 import { cleanPractice, practiceKind } from "./banking-practice.js";
 import { practiceEvidence } from "../shared/banking-practice.js";
 import { cleanBankingResponse, bankingEvidence } from "./banking-basics.js";
@@ -245,7 +246,7 @@ export async function studentModuleDetail(userId: string): Promise<ModuleSummary
       }
       if (post.kind === "banking_practice") {
         const response=submission?.response??draft?.response??null;
-        const evidence=submission?.evidence??practiceEvidence(practiceKind(post),cleanPractice(post,response));
+        const evidence=submission?.evidence??practiceEvidence(practiceKind(post),cleanPractice(post,response),await bankDetailsFor(userId));
         out.push({...mod,status:submission?"submitted":draft?"in_progress":"not_started",partsDone:evidence.answered,partsTotal:evidence.total,partsLabel:"answers",detail:{missionKind:"banking_practice",practice:practiceKind(post),submittedAt:submission?.createdAt??null,draftAt:draft?.updatedAt??null,response,evidence:submission?.evidence}});continue;
       }
       if (post.kind === "banking_basics") {
