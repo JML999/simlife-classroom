@@ -93,6 +93,46 @@ timestamp in the database survives a restart, a late join and a locked phone.
 do not grow them, and they stay on the leaderboard. Dropping someone for being
 slow punishes a Chromebook, not a decision.
 
+## Bills: why Safe is not a dead pot
+
+The first version had three pots where one was pointless. Safe never moved,
+Steady moved up every round and never down, so Steady did everything Safe did
+and paid 2% for it. A rational student put nothing in Safe, which is the
+opposite of the lesson.
+
+Bills fix that. A few rounds carry an expense — a car repair, a medical bill —
+and the money has to come from somewhere:
+
+1. **Safe** first, at no cost. This is what an emergency fund is for.
+2. **Steady** next, minus a 10% early-withdrawal fee (`STEADY_WITHDRAWAL_FEE_BP`).
+   That is the CD you broke, the retirement account you raided.
+3. **Growth** last, sold at *this round's* price.
+4. If all three are empty: the balance goes negative by the shortfall, plus a
+   flat `PENALTY_CENTS` penalty, charged once.
+
+Three things make it teach rather than just punish:
+
+- **The market moves before the bill lands.** A student with nothing in Safe
+  pays for the crash round by selling Growth at the bottom. That is the
+  emergency-fund lesson happening to them instead of being told to them.
+- **Bills are shocks, not a drumbeat.** Most rounds have none. The student is
+  never warned; the teacher sees the whole schedule on the setup screen, and
+  the live board deliberately shows only the bill that has *already* landed —
+  the teacher's screen is facing the class.
+- **The big one sits on the crash round** (round 6 by default), so the debrief
+  has something concrete to point at.
+
+Defaults: 4.00 at round 3, 8.00 at round 6, 5.00 at round 9, against a 20.00
+starting stake. Worst case (all cash the whole way) leaves 3.00, so a student
+cannot actually be driven under zero by the default deck — the debt path
+exists for custom schedules, and a negative balance sits frozen rather than
+having a crash shrink it.
+
+Pots are labelled **Growth / Steady / Safe** in the UI, the same three words as
+the Week 1 deck, so the game demonstrates the vocabulary rather than adding a
+second one.
+
+
 ## Routes
 
 ```

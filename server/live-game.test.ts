@@ -230,3 +230,139 @@ test("the teacher sees the leaderboard ranked, plus who has not answered", async
   assert.ok(after.leaderboard[0].balanceCents >= after.leaderboard[1].balanceCents, "ranked by beans");
   assert.equal(after.leaderboard[0].userId, ids[0]!, "the one who invested leads after a good year");
 });
+
+// --- bills ------------------------------------------------------------------
+
+test("a bill is paid out of Safe first, and Safe costs nothing", () => {
+  const p = S.payExpense({ savingsCents: 1000, marketCents: 1000, cashCents: 500 }, 400);
+  assert.equal(p.paidFromCash, 400);
+  assert.equal(p.paidFromSavings, 0);
+  assert.equal(p.soldFromMarket, 0);
+  assert.equal(p.feeCents, 0);
+  assert.equal(p.cashCents, 100);
+  assert.equal(p.closingCents, 2100, "exactly the bill came off the total");
+});
+
+test("pulling from Steady costs the withdrawal fee", () => {
+  // Safe has 100, so 300 still owed and it comes out of Steady at +10%.
+  const p = S.payExpense({ savingsCents: 1000, marketCents: 0, cashCents: 100 }, 400);
+  assert.equal(p.paidFromCash, 100);
+  assert.equal(p.paidFromSavings, 300);
+  assert.equal(p.feeCents, 30, "10% of what was pulled out");
+  assert.equal(p.savingsCents, 670);
+  assert.equal(p.soldFromMarket, 0);
+  assert.equal(p.shortfallCents, 0);
+  assert.equal(p.closingCents, 670, "1100 minus the 400 bill minus the 30 fee");
+});
+
+test("Growth is sold only after Safe and Steady are gone", () => {
+  const p = S.payExpense({ savingsCents: 110, marketCents: 1000, cashCents: 0 }, 400);
+  assert.equal(p.paidFromCash, 0);
+  assert.equal(p.paidFromSavings, 100, "all of Steady, net of its fee");
+  assert.equal(p.feeCents, 10);
+  assert.equal(p.savingsCents, 0);
+  assert.equal(p.soldFromMarket, 300, "the rest is sold out of Growth");
+  assert.equal(p.marketCents, 700);
+  assert.equal(p.shortfallCents, 0);
+});
+
+test("a student who cannot cover a bill goes negative and takes the penalty", () => {
+  const p = S.payExpense({ savingsCents: 0, marketCents: 100, cashCents: 50 }, 400);
+  assert.equal(p.paidFromCash, 50);
+  assert.equal(p.soldFromMarket, 100);
+  assert.equal(p.shortfallCents, 250, "still 250 short after selling everything");
+  assert.equal(p.penaltyCents, S.PENALTY_CENTS);
+  assert.equal(p.closingCents, -(250 + S.PENALTY_CENTS));
+});
+
+test("the penalty is charged once, not per pot", () => {
+  const p = S.payExpense({ savingsCents: 0, marketCents: 0, cashCents: 0 }, 1000);
+  assert.equal(p.penaltyCents, S.PENALTY_CENTS);
+  assert.equal(p.closingCents, -(1000 + S.PENALTY_CENTS));
+});
+
+test("debt sits frozen instead of shrinking in a crash", () => {
+  const r = S.resolveRound(-500, { savings: 0, market: 100, cash: 0 }, -4000);
+  assert.equal(r.closingCents, -500, "a 40% crash must not wipe out 40% of a debt");
+  assert.equal(r.marketCents, 0, "you cannot invest money you do not have");
+});
+
+test("the market moves before the bill lands, so a crash forces a sale", async () => {
+  const { classId, ids } = await freshClass(1);
+  // 20.00 all in Growth, a 40% crash, then an 8.00 bill with no Safe money.
+  const s = await g.createGame({
+    classId, roundCount: 2, startingCents: 2000,
+    outcomes: [-4000, 0], expenses: [{ round: 1, cents: 800, label: "Medical bill" }],
+  });
+  await g.allocate({ sessionId: s.id, userId: ids[0]!, allocation: { savings: 0, market: 100, cash: 0 } });
+  await g.advance(s.id);
+  const row = await one<any>(
+    `SELECT * FROM game_actions WHERE session_id = ? AND round_no = 1 AND user_id = ?`, [s.id, ids[0]!]);
+  assert.equal(row.expense_cents, 800);
+  // 2000 crashes to 1200, then 800 is sold out of Growth to pay the bill.
+  assert.equal(row.closing_cents, 400);
+  const d = JSON.parse(row.expense_detail);
+  assert.equal(d.soldGrowth, 800, "paid by selling at the bottom");
+  assert.equal(d.fromCash, 0);
+  assert.equal(d.shortfall, 0);
+});
+
+test("a student who held Safe money pays the same bill without selling anything", async () => {
+  const { classId, ids } = await freshClass(1);
+  const s = await g.createGame({
+    classId, roundCount: 2, startingCents: 2000,
+    outcomes: [-4000, 0], expenses: [{ round: 1, cents: 800, label: "Medical bill" }],
+  });
+  await g.allocate({ sessionId: s.id, userId: ids[0]!, allocation: { savings: 0, market: 50, cash: 50 } });
+  await g.advance(s.id);
+  const row = await one<any>(
+    `SELECT * FROM game_actions WHERE session_id = ? AND round_no = 1 AND user_id = ?`, [s.id, ids[0]!]);
+  const d = JSON.parse(row.expense_detail);
+  assert.equal(d.soldGrowth, 0, "the emergency fund is the whole point");
+  assert.equal(d.fromCash, 800);
+  // 1000 crashes to 600, 1000 cash pays the 800 bill: 600 + 200.
+  assert.equal(row.closing_cents, 800);
+});
+
+test("rounds with no bill record none", async () => {
+  const { classId, ids } = await freshClass(1);
+  const s = await g.createGame({
+    classId, roundCount: 2, startingCents: 2000,
+    outcomes: [1000, 0], expenses: [{ round: 2, cents: 400, label: "Car repair" }],
+  });
+  await g.allocate({ sessionId: s.id, userId: ids[0]!, allocation: S.ALL_CASH });
+  await g.advance(s.id);
+  const row = await one<any>(
+    `SELECT * FROM game_actions WHERE session_id = ? AND round_no = 1 AND user_id = ?`, [s.id, ids[0]!]);
+  assert.equal(row.expense_cents, 0);
+  assert.equal(row.expense_detail, null);
+  assert.equal(row.closing_cents, 2000);
+});
+
+test("the teacher sees the bill coming, the student does not", async () => {
+  const { classId, ids } = await freshClass(1);
+  await g.createGame({
+    classId, roundCount: 2, startingCents: 2000,
+    outcomes: [1000, 0], expenses: [{ round: 1, cents: 400, label: "Car repair" }],
+  });
+  const t: any = await g.teacherView(classId);
+  assert.equal(t.game.thisRoundExpense.cents, 400);
+  assert.equal(t.game.thisRoundExpense.label, "Car repair");
+  const v: any = await g.studentView(classId, ids[0]!);
+  assert.ok(!JSON.stringify(v).includes("Car repair"), "a shock the student can see coming is not a shock");
+  assert.equal(v.game.lastExpense ?? null, null);
+});
+
+test("a student is shown the bill once it has landed on them", async () => {
+  const { classId, ids } = await freshClass(1);
+  const s = await g.createGame({
+    classId, roundCount: 2, startingCents: 2000,
+    outcomes: [1000, 0], expenses: [{ round: 1, cents: 400, label: "Car repair" }],
+  });
+  await g.allocate({ sessionId: s.id, userId: ids[0]!, allocation: S.ALL_CASH });
+  await g.advance(s.id);
+  const v: any = await g.studentView(classId, ids[0]!);
+  assert.equal(v.game.lastExpense.label, "Car repair");
+  assert.equal(v.game.lastExpense.cents, 400);
+  assert.equal(v.game.lastExpense.fromCash, 400);
+});

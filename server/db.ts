@@ -639,6 +639,7 @@ export async function initSchema(): Promise<void> {
       current_round INTEGER NOT NULL DEFAULT 1,
       round_ends_at TEXT,
       outcomes TEXT NOT NULL,
+      expenses TEXT NOT NULL DEFAULT '[]',
       created_by TEXT,
       created_at TEXT NOT NULL,
       ended_at TEXT
@@ -654,6 +655,8 @@ export async function initSchema(): Promise<void> {
       cash_pct INTEGER NOT NULL,
       opening_cents INTEGER NOT NULL,
       closing_cents INTEGER,
+      expense_cents INTEGER NOT NULL DEFAULT 0,
+      expense_detail TEXT,
       submitted_at TEXT,
       resolved_at TEXT,
       UNIQUE(session_id, round_no, user_id)

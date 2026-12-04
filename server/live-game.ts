@@ -16,8 +16,8 @@
  */
 import { q, one, run, withTx, newId, nowIso, type Tx } from "./db.js";
 import {
-  DEFAULT_OUTCOMES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
-  ALL_CASH, allocationError, resolveRound, type Allocation,
+  DEFAULT_OUTCOMES, DEFAULT_EXPENSES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
+  ALL_CASH, allocationError, resolveRound, payExpense, type Allocation, type Expense,
 } from "../shared/live-game.js";
 
 export class GameError extends Error {
@@ -31,7 +31,7 @@ function fail(code: GameError["code"], msg: string): never { throw new GameError
 export interface GameSession {
   id: string; classId: string; status: "running" | "ended";
   roundCount: number; secondsPerRound: number; startingCents: number;
-  currentRound: number; roundEndsAt: string | null; outcomes: number[];
+  currentRound: number; roundEndsAt: string | null; outcomes: number[]; expenses: Expense[];
   createdAt: string; endedAt: string | null;
 }
 
@@ -40,7 +40,7 @@ function toSession(r: any): GameSession {
     id: r.id, classId: r.class_id, status: r.status,
     roundCount: r.round_count, secondsPerRound: r.seconds_per_round,
     startingCents: r.starting_cents, currentRound: r.current_round,
-    roundEndsAt: r.round_ends_at, outcomes: JSON.parse(r.outcomes),
+    roundEndsAt: r.round_ends_at, outcomes: JSON.parse(r.outcomes), expenses: JSON.parse(r.expenses || "[]"),
     createdAt: r.created_at, endedAt: r.ended_at,
   };
 }
@@ -51,7 +51,8 @@ function toSession(r: any): GameSession {
 
 export async function createGame(opts: {
   classId: string; createdBy?: string | null;
-  roundCount?: number; secondsPerRound?: number; startingCents?: number; outcomes?: number[];
+  roundCount?: number; secondsPerRound?: number; startingCents?: number;
+  outcomes?: number[]; expenses?: Expense[];
 }): Promise<GameSession> {
   const roundCount = opts.roundCount ?? DEFAULT_ROUNDS;
   const secondsPerRound = opts.secondsPerRound ?? DEFAULT_SECONDS_PER_ROUND;
@@ -73,14 +74,20 @@ export async function createGame(opts: {
   const live = await one<any>(`SELECT id FROM game_sessions WHERE class_id = ? AND status = 'running'`, [opts.classId]);
   if (live) fail("ALREADY_RUNNING", "This class already has a game running. End it first.");
 
+  // Bills are fixed at creation too, so the teacher sees the whole game -- the
+  // market AND the shocks -- before any of it happens.
+  const expenses = (opts.expenses ?? DEFAULT_EXPENSES)
+    .filter((e) => Number.isInteger(e.round) && e.round >= 1 && e.round <= roundCount
+                && Number.isInteger(e.cents) && e.cents > 0);
+
   const id = newId("game");
   const endsAt = new Date(Date.now() + secondsPerRound * 1000).toISOString();
   await run(
     `INSERT INTO game_sessions (id, class_id, status, round_count, seconds_per_round, starting_cents,
-       current_round, round_ends_at, outcomes, created_by, created_at)
-     VALUES (?, ?, 'running', ?, ?, ?, 1, ?, ?, ?, ?)`,
+       current_round, round_ends_at, outcomes, expenses, created_by, created_at)
+     VALUES (?, ?, 'running', ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
     [id, opts.classId, roundCount, secondsPerRound, startingCents, endsAt,
-     JSON.stringify(outcomes), opts.createdBy ?? null, nowIso()],
+     JSON.stringify(outcomes), JSON.stringify(expenses), opts.createdBy ?? null, nowIso()],
   );
   return (await getGame(id))!;
 }
@@ -179,6 +186,9 @@ export async function resolveCurrentRound(sessionId: string, opts: { advance?: b
 
     const round = session.currentRound;
     const marketBp = session.outcomes[round - 1] ?? 0;
+    const bill = session.expenses.find((e) => e.round === round);
+    const expenseCents = bill?.cents ?? 0;
+    const expenseLabel = bill?.label ?? "";
     const already = await t.one<{ n: number }>(
       `SELECT COUNT(*) AS n FROM game_actions WHERE session_id = ? AND round_no = ? AND resolved_at IS NOT NULL`,
       [session.id, round]);
@@ -200,18 +210,36 @@ export async function resolveCurrentRound(sessionId: string, opts: { advance?: b
         const alloc: Allocation = row
           ? { savings: row.savings_pct, market: row.market_pct, cash: row.cash_pct }
           : ALL_CASH;
-        const { closingCents } = resolveRound(opening, alloc, marketBp);
+        // The market moves first, THEN the bill lands. That ordering is the
+        // lesson: a student with no Safe money pays for the crash round by
+        // selling Growth at the bottom.
+        const grown = resolveRound(opening, alloc, marketBp);
+        let closingCents = grown.closingCents;
+        let detail: any = null;
+        if (expenseCents > 0) {
+          const paid = payExpense(grown, expenseCents);
+          closingCents = paid.closingCents;
+          detail = {
+            label: expenseLabel, cents: expenseCents,
+            fromCash: paid.paidFromCash, fromSteady: paid.paidFromSavings,
+            fee: paid.feeCents, soldGrowth: paid.soldFromMarket,
+            shortfall: paid.shortfallCents, penalty: paid.penaltyCents,
+          };
+        }
 
         if (row) {
-          await t.run(`UPDATE game_actions SET opening_cents = ?, closing_cents = ?, resolved_at = ? WHERE id = ?`,
-            [opening, closingCents, when, row.id]);
+          await t.run(
+            `UPDATE game_actions SET opening_cents = ?, closing_cents = ?, expense_cents = ?, expense_detail = ?, resolved_at = ? WHERE id = ?`,
+            [opening, closingCents, expenseCents, detail ? JSON.stringify(detail) : null, when, row.id]);
         } else {
           // A row is written even for a student who did nothing, so the
           // leaderboard and the debrief both show the whole class.
           await t.run(
             `INSERT INTO game_actions (id, session_id, round_no, user_id, savings_pct, market_pct, cash_pct,
-               opening_cents, closing_cents, submitted_at, resolved_at) VALUES (?, ?, ?, ?, 0, 0, 100, ?, ?, NULL, ?)`,
-            [newId("gact"), session.id, round, student.id, opening, closingCents, when]);
+               opening_cents, closing_cents, expense_cents, expense_detail, submitted_at, resolved_at)
+             VALUES (?, ?, ?, ?, 0, 0, 100, ?, ?, ?, ?, NULL, ?)`,
+            [newId("gact"), session.id, round, student.id, opening, closingCents,
+             expenseCents, detail ? JSON.stringify(detail) : null, when]);
         }
       }
     }
@@ -288,7 +316,8 @@ export async function studentView(classId: string, userId: string) {
       WHERE session_id = ? AND round_no = ? AND user_id = ?`,
     [session.id, session.currentRound, userId]);
   const history = await q<any>(
-    `SELECT round_no, savings_pct, market_pct, cash_pct, opening_cents, closing_cents
+    `SELECT round_no, savings_pct, market_pct, cash_pct, opening_cents, closing_cents,
+            expense_cents, expense_detail
        FROM game_actions WHERE session_id = ? AND user_id = ? AND resolved_at IS NOT NULL
       ORDER BY round_no`, [session.id, userId]);
   return {
@@ -300,6 +329,10 @@ export async function studentView(classId: string, userId: string) {
       startingCents: session.startingCents,
       // The current round's outcome is NOT sent while the round is open.
       lastOutcomeBp: session.currentRound > 1 ? session.outcomes[session.currentRound - 2] ?? null : null,
+      // Bills are a shock: a student is never told one is coming, only that
+      // one landed.
+      lastExpense: history.length ? (history[history.length - 1]!.expense_detail
+        ? JSON.parse(history[history.length - 1]!.expense_detail) : null) : null,
       finalOutcomeBp: session.status === "ended" ? session.outcomes[session.roundCount - 1] ?? null : null,
       submitted: !!mine?.submitted_at,
       allocation: mine ? { savings: mine.savings_pct, market: mine.market_pct, cash: mine.cash_pct } : null,
@@ -345,7 +378,14 @@ export async function teacherView(classId: string) {
       startingCents: session.startingCents,
       secondsPerRound: session.secondsPerRound,
       thisRoundOutcomeBp: session.outcomes[session.currentRound - 1] ?? null,
+      thisRoundExpense: session.expenses.find((e) => e.round === session.currentRound) ?? null,
+      expenses: session.expenses,
       lastOutcomeBp: session.currentRound > 1 ? session.outcomes[session.currentRound - 2] ?? null : null,
+      // The bill that just landed, for the reveal. Distinct from
+      // thisRoundExpense, which is the one still coming and must stay off the
+      // projector — the teacher's board is facing the class.
+      lastExpense: session.currentRound > 1
+        ? session.expenses.find((e) => e.round === session.currentRound - 1) ?? null : null,
       outcomes: session.outcomes,
       submittedCount: rows.filter((r) => r.submitted).length,
       playerCount: rows.length,

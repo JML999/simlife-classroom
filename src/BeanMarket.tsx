@@ -14,8 +14,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
 import {
-  BEAN, DEFAULT_OUTCOMES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
-  formatBeans, formatBp, outcomeLabel,
+  BEAN, DEFAULT_EXPENSES, DEFAULT_OUTCOMES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND,
+  DEFAULT_STARTING_CENTS, PENALTY_CENTS, formatBeans, formatBp, outcomeLabel,
 } from "../shared/live-game";
 
 const POLL_MS = 2000;
@@ -44,10 +44,36 @@ const PER_COIN_PCT = 100 / COINS;
 
 type Pot = "savings" | "market" | "cash";
 const POTS: { key: Pot; label: string; note: string }[] = [
-  { key: "savings", label: "Savings", note: "always grows a little" },
-  { key: "market", label: "Stock Market", note: "could go up or down" },
-  { key: "cash", label: "Cash", note: "stays exactly the same" },
+  // Growth / Steady / Safe — the same three words as the Week 1 deck, so the
+  // game is a demonstration of the vocabulary rather than a second one.
+  { key: "market", label: "Growth", note: "could go up or down a lot" },
+  { key: "savings", label: "Steady", note: "always grows a little" },
+  { key: "cash", label: "Safe", note: "never moves — ready for a bill" },
 ];
+
+/**
+ * A bill is only ever shown AFTER it has landed — the shock is the mechanic.
+ * It names where the money actually came from, because "you had to sell stock
+ * at the bottom to pay this" is the sentence the whole round exists to earn.
+ */
+function BillNotice({ bill }: { bill: any }) {
+  const from: string[] = [];
+  if (bill.fromCash > 0) from.push(`${formatBeans(bill.fromCash)} out of Safe`);
+  if (bill.fromSteady > 0) {
+    from.push(`${formatBeans(bill.fromSteady)} out of Steady (plus a ${formatBeans(bill.fee)} early-withdrawal fee)`);
+  }
+  if (bill.soldGrowth > 0) from.push(`${formatBeans(bill.soldGrowth)} by selling Growth at this round's price`);
+  return (
+    <div className="bean-outcome bad" role="status">
+      <strong>{bill.label}: {formatBeans(bill.cents)} beans.</strong>{" "}
+      {from.length > 0 ? <>Paid with {from.join(", then ")}.</> : null}{" "}
+      {bill.shortfall > 0 && (
+        <>You could not cover it — you are <strong>{formatBeans(bill.shortfall)} in the hole</strong>,
+        {" "}plus a {formatBeans(bill.penalty)} late penalty.</>
+      )}
+    </div>
+  );
+}
 
 export function BeanMarket({ onBack }: { onBack?: () => void }) {
   const [state, setState] = useState<any>(null);
@@ -200,6 +226,8 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
         </div>
       )}
 
+      {game.lastExpense && <BillNotice bill={game.lastExpense} />}
+
       {err && <div className="error" role="alert">{err}</div>}
 
       {ended ? (
@@ -258,12 +286,15 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
         <div className="panel" style={{ marginTop: 14 }}>
           <h3>Your rounds</h3>
           <div className="table-wrap"><table>
-            <thead><tr><th>Round</th><th>Savings</th><th>Market</th><th>Cash</th><th>Started</th><th>Ended</th></tr></thead>
+            <thead><tr><th>Round</th><th>Growth</th><th>Steady</th><th>Safe</th><th>Started</th><th>Bill</th><th>Ended</th></tr></thead>
             <tbody>
               {game.history.map((h: any) => (
                 <tr key={h.round_no}>
-                  <td>{h.round_no}</td><td>{h.savings_pct}%</td><td>{h.market_pct}%</td><td>{h.cash_pct}%</td>
+                  <td>{h.round_no}</td><td>{h.market_pct}%</td><td>{h.savings_pct}%</td><td>{h.cash_pct}%</td>
                   <td>{formatBeans(h.opening_cents)}</td>
+                  <td className={h.expense_cents > 0 ? "down" : undefined}>
+                    {h.expense_cents > 0 ? `−${formatBeans(h.expense_cents)}` : "—"}
+                  </td>
                   <td className={h.closing_cents >= h.opening_cents ? "up" : "down"}>{formatBeans(h.closing_cents)}</td>
                 </tr>
               ))}
@@ -332,10 +363,23 @@ export function TeacherBeanMarket({ classId }: { classId: string }) {
               <input id="bm-beans" value={beans} onChange={(e) => setBeans(e.target.value)} inputMode="numeric" /></div>
           </div>
           <div className="bean-deck">
-            {DEFAULT_OUTCOMES.slice(0, Number(rounds) || 0).map((bp, i) => (
-              <span key={i} className={`bean-chip ${bp >= 0 ? "good" : "bad"}`}>R{i + 1} {formatBp(bp)}</span>
-            ))}
+            {DEFAULT_OUTCOMES.slice(0, Number(rounds) || 0).map((bp, i) => {
+              const bill = DEFAULT_EXPENSES.find((e) => e.round === i + 1);
+              return (
+                <span key={i} className={`bean-chip ${bp >= 0 ? "good" : "bad"}`}>
+                  R{i + 1} {formatBp(bp)}
+                  {bill && <em title={bill.label}> · bill {formatBeans(bill.cents)}</em>}
+                </span>
+              );
+            })}
           </div>
+          <p className="hint">
+            Bills land on {DEFAULT_EXPENSES.filter((e) => e.round <= (Number(rounds) || 0))
+              .map((e) => `round ${e.round} (${e.label}, ${formatBeans(e.cents)})`).join(", ")}
+            {" "}— after that round's market move, so a student with nothing in Safe has to sell Growth to pay.
+            Students are never warned, so don't read this part out. Anyone who still can't cover it goes into
+            the hole and takes a {formatBeans(PENALTY_CENTS)} penalty.
+          </p>
           <div className="row" style={{ marginTop: 10 }}>
             <button disabled={busy || !classId} onClick={() => post("/api/teacher/game", {
               classId, roundCount: Number(rounds), secondsPerRound: Number(seconds),
@@ -361,6 +405,12 @@ export function TeacherBeanMarket({ classId }: { classId: string }) {
           {game.lastOutcomeBp != null && (
             <p className={`bean-last ${game.lastOutcomeBp >= 0 ? "good" : "bad"}`}>
               Last round: <strong>{formatBp(game.lastOutcomeBp)}</strong> {outcomeLabel(game.lastOutcomeBp)}
+            </p>
+          )}
+          {game.lastExpense && (
+            <p className="bean-last bad">
+              And the bill: <strong>{game.lastExpense.label}</strong> — {formatBeans(game.lastExpense.cents)} beans,
+              {" "}charged to everyone.
             </p>
           )}
         </div>
