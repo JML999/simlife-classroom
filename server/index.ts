@@ -1,6 +1,10 @@
 import {bankDetailsFor} from "./bank-details.js";
 import { dailyStatementRefresh } from "./statement-refresh.js";
 import { ensurePresentationAssignment, presentationState, configurePresentation, teacherPresentationState, investPresentation } from "./presentation-investing.js";
+import {
+  createGame, allocate as allocateGame, advance as advanceGame, reopenRound, endGame,
+  studentView as gameStudentView, teacherView as gameTeacherView, liveGameFor, getGame, GameError,
+} from "./live-game.js";
 import { PRESENTATION_POST_ID } from "../shared/presentation-investing.js";
 import { ensureGrossGainRound, grossGainsFor } from "./gross-gains.js";
 import { ensureMonthlyBills, setMonthlyBilling } from "./monthly-bills.js";
@@ -1031,6 +1035,90 @@ app.put("/api/class/posts/:id/draft", requireAuth, async (req, res) => {
     if (err instanceof ClassPostError) { res.status(err.code === "NOT_FOUND" ? 404 : 400).json({ error: err.message }); return; }
     throw err;
   }
+});
+
+// ---- Bean Market live game (LIVE_GAME_PLAN.md) ----------------------------
+// Every read settles a lapsed round first, which is what makes a timed game
+// work without a server timer. Responses are no-store: a cached countdown is
+// a wrong countdown.
+
+function gameFail(err: unknown, res: express.Response): boolean {
+  if (err instanceof GameError) {
+    res.status(err.code === "NOT_FOUND" ? 404 : err.code === "CLOSED" ? 409 : 400).json({ error: err.message });
+    return true;
+  }
+  return false;
+}
+
+app.get("/api/class/game", requireAuth, async (req, res) => {
+  const user = await currentUser(req);
+  if (!user || user.role !== "student") { res.status(403).json({ error: "Student access only." }); return; }
+  if (!user.class_id) { res.json({ game: null }); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.json(await gameStudentView(user.class_id, user.id));
+});
+
+app.post("/api/class/game/allocate", requireAuth, async (req, res) => {
+  const user = await currentUser(req);
+  if (!user || user.role !== "student") { res.status(403).json({ error: "Student access only." }); return; }
+  if (!user.class_id) { res.status(404).json({ error: "You are not in a class." }); return; }
+  const live = await liveGameFor(user.class_id);
+  if (!live) { res.status(404).json({ error: "No game is running." }); return; }
+  try {
+    await allocateGame({
+      sessionId: live.id, userId: user.id,
+      allocation: {
+        savings: Number(req.body?.savings), market: Number(req.body?.market), cash: Number(req.body?.cash),
+      },
+    });
+    res.json(await gameStudentView(user.class_id, user.id));
+  } catch (err) { if (!gameFail(err, res)) throw err; }
+});
+
+app.get("/api/teacher/game", requireCurrentTeacher, async (req, res) => {
+  const classId = String(req.query["classId"] || "");
+  if (!classId) { res.status(400).json({ error: "Choose a class." }); return; }
+  res.set("Cache-Control", "private, no-store");
+  res.json(await gameTeacherView(classId));
+});
+
+app.post("/api/teacher/game", requireCurrentTeacher, async (req, res) => {
+  try {
+    const session = await createGame({
+      classId: String(req.body?.classId || ""),
+      createdBy: (req as any).currentUser?.id ?? null,
+      roundCount: req.body?.roundCount != null ? Number(req.body.roundCount) : undefined,
+      secondsPerRound: req.body?.secondsPerRound != null ? Number(req.body.secondsPerRound) : undefined,
+      startingCents: req.body?.startingCents != null ? Number(req.body.startingCents) : undefined,
+      outcomes: Array.isArray(req.body?.outcomes) ? req.body.outcomes.map(Number) : undefined,
+    });
+    res.json(await gameTeacherView(session.classId));
+  } catch (err) { if (!gameFail(err, res)) throw err; }
+});
+
+// One control for the whole game: resolve this round and open the next, or
+// end it if that was the last.
+app.post("/api/teacher/game/:id/advance", requireCurrentTeacher, async (req, res) => {
+  try {
+    const session = await advanceGame(String(req.params["id"]));
+    res.json(await gameTeacherView(session.classId));
+  } catch (err) { if (!gameFail(err, res)) throw err; }
+});
+
+app.post("/api/teacher/game/:id/reopen", requireCurrentTeacher, async (req, res) => {
+  try {
+    const session = await reopenRound(String(req.params["id"]));
+    res.json(await gameTeacherView(session.classId));
+  } catch (err) { if (!gameFail(err, res)) throw err; }
+});
+
+app.post("/api/teacher/game/:id/end", requireCurrentTeacher, async (req, res) => {
+  try {
+    const existing = await getGame(String(req.params["id"]));
+    if (!existing) { res.status(404).json({ error: "No such game." }); return; }
+    await endGame(existing.id);
+    res.json(await gameTeacherView(existing.classId));
+  } catch (err) { if (!gameFail(err, res)) throw err; }
 });
 
 app.get("/api/class/presentation-investing", requireAuth, async (req, res) => {

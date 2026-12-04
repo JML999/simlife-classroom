@@ -2,6 +2,7 @@ import {BankAccountDetails} from "./BankAccountDetails";
 import { BankingPractice, PracticeReview } from "./BankingPractice";
 import { BankingBasics, BankingBasicsReview } from "./BankingBasics";
 import { FinancialCheckup, CheckupReview } from "./FinancialCheckup";
+import { BeanMarket, TeacherBeanMarket } from "./BeanMarket";
 import { ClosedTrades } from "./ClosedTrades";
 import { BondAssignment, BondReview } from "./BondAssignment";
 import { EDUCATION_PATHS } from "../shared/education-paths";
@@ -214,7 +215,7 @@ function Student({ me, refreshSession }: { me: Me; refreshSession: () => void })
   // One idempotency key per form submission; reused across retries.
   const buyKey = useRef(uid());
   const sellKey = useRef(uid());
-  const [section, setSection] = useState<"dashboard" | "banking" | "investing" | "class" | "leaderboard">("dashboard");
+  const [section, setSection] = useState<"dashboard" | "banking" | "investing" | "class" | "leaderboard" | "game">("dashboard");
   const [onboarding, setOnboarding] = useState<any>(null);
 
   const load = useCallback(async () => {
@@ -319,6 +320,7 @@ function Student({ me, refreshSession }: { me: Me; refreshSession: () => void })
         <div className="student-nav-foot">
           <button aria-current={section === "class" ? "page" : undefined} className={section === "class" ? "active" : ""} onClick={() => setSection("class")}><span>◆</span>Class</button>
           <button aria-current={section === "leaderboard" ? "page" : undefined} className={section === "leaderboard" ? "active" : ""} onClick={() => setSection("leaderboard")}><span>▤</span>Leaderboard</button>
+          <button aria-current={section === "game" ? "page" : undefined} className={section === "game" ? "active" : ""} onClick={() => setSection("game")}><span>◉</span>Game</button>
         </div>
       </nav>
       <main className="student-content">
@@ -326,6 +328,7 @@ function Student({ me, refreshSession }: { me: Me; refreshSession: () => void })
       {section === "dashboard" && <StudentBanking me={me} onChanged={load} onOpenInvesting={() => setSection("investing")} />}
       {section === "banking" && <StudentDashboard me={me} portfolio={pf} onOpen={setSection} onChanged={load} />}
       {section === "class" && <ClassSection onOpenInvesting={() => setSection("investing")} onCareerChanged={refreshSession} />}
+      {section === "game" && <BeanMarket />}
       {section === "leaderboard" && <LeaderboardSection />}
       {section === "investing" && <div className="investing-section">
       <div className="page-intro">
@@ -1581,7 +1584,7 @@ function WageClaimStatus({ claims }: { claims: any[] }) {
 }
 
 function LifeEventWheel({ classId, students, onApplied }: { classId: string; students: any[]; onApplied: () => void }) {
-  const [mode, setMode] = useState("black_monday");
+  const [mode, setMode] = useState("life");
   const modeRef = useRef(mode); modeRef.current = mode;
   const [options, setOptions] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
@@ -1634,6 +1637,12 @@ function LifeEventWheel({ classId, students, onApplied }: { classId: string; stu
     }
     try {
       const r = await api<any>("/api/teacher/life-events/spin", { method: "POST", body: JSON.stringify({ classId, studentId, mode }) });
+      // Old outcomes can be replayed without landing on an unrelated current wedge.
+      if (r.event.index < 0 || r.event.index >= options.length) {
+        setResult(r.event); setBusy(false); onApplied();
+        void load().catch(() => setError("Result applied. Refresh to update recent spins."));
+        return;
+      }
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const target = ((-r.event.index * (360 / options.length) - angleRef.current) % 360 + 360) % 360 + (reducedMotion ? 0 : 2160);
       const startAngle = angleRef.current;
@@ -1665,8 +1674,8 @@ function LifeEventWheel({ classId, students, onApplied }: { classId: string; stu
   const todayEvent = events.find((event) => event.userId === studentId && new Date(event.createdAt).toLocaleDateString("en-US", { timeZone: "America/New_York" }) === today);
   const resultCard = <div className={`life-event-result${result ? " is-revealed" : ""}`} aria-live="polite">{result ? <><span className="eyebrow">The wheel landed on</span><strong>{result.title}</strong><p>{result.description}</p>{result.newJobTitle && <p>New job: {result.newJobTitle} · {money(result.newPayCents)} per paycheck</p>}</> : <p>{busy ? "The wheel is spinning…" : "Choose a student and spin to reveal their life event."}</p>}</div>;
   return <section className="panel life-event-section" aria-label="Life event wheel">
-    <div className="panel-heading"><div><div className="eyebrow">SimLife day</div><h2>{mode === "black_monday" ? "Black Monday" : "Life event wheel"}</h2><p className="hint">{mode === "black_monday" ? "Choose a student for one of five equal-chance outcomes: a replacement job with fixed weekly pay, or keep their current job." : "Choose one student and spin. The result posts directly to checking, creates a payable bill, or changes future pay. One result per student per day."}</p></div></div>
-    <div className="field wheel-mode"><label htmlFor="life-wheel-mode">Choose a wheel</label><select id="life-wheel-mode" value={mode} disabled={busy} onChange={e => { setMode(e.target.value); setAngle(0); angleRef.current = 0; }}><option value="black_monday">Black Monday · jobs only</option><option value="life">Original life events</option></select><p className="small">{mode === "black_monday" ? "Five equally likely outcomes. Four replacement jobs with fixed weekly pay, or keep your job. No pay rankings. One Black Monday result per student per day." : "Cash, bills, promotions, and job changes. Original wheel rules apply."}</p></div>
+    <div className="panel-heading"><div><div className="eyebrow">SimLife day</div><h2>{mode === "black_monday" ? "Black Monday" : "Weekly expense wheel"}</h2><p className="hint">{mode === "black_monday" ? "Choose a student for one of five equal-chance outcomes: a replacement job with fixed weekly pay, or keep their current job." : "Choose one student and spin. Eight everyday expenses and two small cash wins. Bills need to be paid from checking. One result per student per day."}</p></div></div>
+    <div className="field wheel-mode"><label htmlFor="life-wheel-mode">Choose a wheel</label><select id="life-wheel-mode" value={mode} disabled={busy} onChange={e => { setMode(e.target.value); setAngle(0); angleRef.current = 0; }}><option value="black_monday">Black Monday · jobs only</option><option value="life">Weekly expenses</option></select><p className="small">{mode === "black_monday" ? "Five equally likely outcomes. Four replacement jobs with fixed weekly pay, or keep your job. No pay rankings. One Black Monday result per student per day." : "Ten equally likely results: eight bills ($25–$120) and two cash wins ($50–$75). Jobs stay the same."}</p></div>
     {error && <div className="error" role="alert">{error}</div>}
     <div className="life-event-layout">
       <WheelFace angle={angle} options={options} />
@@ -3495,6 +3504,11 @@ function TeacherClass({ classes, classId, periodBar, roster, moduleProgress, onO
       {err && <div className="error" role="alert">{err}</div>}
       {notice && <div className="notice" role="status">{notice}</div>}
 
+      {/* A game belongs to one class, so it needs one chosen. Say so rather
+          than rendering nothing and looking broken. */}
+      {classId
+        ? <TeacherBeanMarket key={`bm-${classId}`} classId={classId} />
+        : <div className="panel"><h2>Bean Market</h2><p className="hint">Pick a class above to start or run a live game.</p></div>}
       <TeacherModuleVisibility classId={classId} refreshKey={moduleRevision} onChanged={onDashboardChanged} />
 
       <div className="panel class-module-roster">

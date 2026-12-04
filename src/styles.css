@@ -1081,3 +1081,95 @@ table.sort-grid td.cell-none { background: repeating-linear-gradient(45deg, #f4f
 .life-events-history time { font-size:12px;color:var(--muted,#6c6e61); }
 .banking-disclosure>summary:focus-visible,.life-events-compact>summary:focus-visible { outline:3px solid #879871;outline-offset:3px;border-radius:14px; }
 @media(max-width:600px){.banking-disclosure>summary,.life-events-compact>summary{padding:18px 16px;gap:12px;flex-wrap:wrap}.banking-disclosure .details-toggle,.life-events-compact .details-toggle{display:none}.banking-disclosure-content{padding:0 16px 20px}.life-events-compact>summary>span:first-of-type{flex-basis:70%}.life-events-history{padding:0 16px 16px}}
+/* ---- Bean Market live game ---------------------------------------------
+   The teacher view is the smart board: everything here is sized to be read
+   from the back of a classroom, not from arm's length. */
+.bean-game .page-intro { padding-top: 14px; }
+.bean-topline { display: flex; gap: 14px; align-items: stretch; margin: 12px 0; }
+.bean-balance { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 18px 22px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 14px; }
+.bean-balance span { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+.bean-balance strong { font-family: var(--mono); font-size: 34px; }
+.bean-balance em { font-size: 12px; font-style: normal; }
+.bean-clock { display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 140px; padding: 18px 22px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 14px; }
+.bean-clock span { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+.bean-clock strong { font-family: var(--mono); font-size: 34px; font-variant-numeric: tabular-nums; }
+.bean-clock.urgent { background: #f8eeed; border-color: #d7a9a4; }
+.bean-clock.urgent strong { color: #a8524b; }
+.bean-outcome { margin: 10px 0; padding: 12px 16px; border-radius: 10px; font-size: 14px; }
+.bean-outcome.good { background: #eff2e6; border: 1px solid #cbd4b4; }
+.bean-outcome.bad { background: #f8eeed; border: 1px solid #e4c9c6; }
+.bean-alloc h3 { margin: 0 0 4px; }
+.bean-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.bean-row:last-of-type { border-bottom: 0; }
+.bean-row-label { display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+.bean-steppers { display: flex; align-items: center; gap: 6px; flex: 1; }
+/* Big tap targets: these get used with a thumb on a Chromebook or a phone. */
+.bean-steppers button { min-width: 48px; min-height: 40px; padding: 8px 10px; }
+.bean-pct { min-width: 62px; font-family: var(--mono); font-size: 20px; font-weight: 600; text-align: center; }
+.bean-amount { min-width: 72px; font-family: var(--mono); font-size: 14px; color: var(--muted); text-align: right; }
+.bean-total { margin-top: 10px; padding: 10px 14px; background: #f8eeed; border: 1px solid #e4c9c6; border-radius: 8px; font-size: 14px; }
+.bean-total.ok { background: #eff2e6; border-color: #cbd4b4; }
+
+/* --- smart board --- */
+.bean-stage { display: flex; align-items: center; gap: 24px; padding: 22px 26px; margin-bottom: 14px; background: #3b4622; border-radius: 16px; color: #fbfaf6; }
+.bean-stage-left { flex: 1; }
+.bean-stage-left .eyebrow { color: #a9b78a; }
+.bean-stage-left h2 { margin: 2px 0 0; font-size: 40px; color: #fbfaf6; }
+.bean-stage-left h2 small { font-size: 20px; color: #a9b78a; }
+.bean-last { margin: 4px 0 0; font-size: 17px; color: #dde3cc; }
+.bean-stage-clock { font-family: var(--mono); font-size: 72px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.bean-stage-clock.urgent { color: #e8b4ae; }
+.bean-stage-right { display: flex; flex-direction: column; align-items: flex-end; min-width: 170px; }
+.bean-stage-right strong { font-family: var(--mono); font-size: 34px; }
+.bean-stage-right span { font-size: 13px; color: #a9b78a; }
+.bean-controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.bean-controls button { min-height: 44px; font-size: 15px; }
+.bean-deck { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bean-chip { padding: 5px 11px; font-family: var(--mono); font-size: 12px; border-radius: 100px; }
+.bean-chip.good { color: #3b4622; background: #eff2e6; border: 1px solid #cbd4b4; }
+.bean-chip.bad { color: #a8524b; background: #f8eeed; border: 1px solid #e4c9c6; }
+.bean-board-head { display: flex; align-items: baseline; justify-content: space-between; }
+
+/* Rank rows: tabular figures so the numbers line up at distance. */
+.bean-board { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bean-board li { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 10px; }
+.bean-board li.lead { background: #eff2e6; border-color: #a9b78a; }
+.bean-rank { min-width: 34px; font-family: var(--mono); font-size: 22px; font-weight: 600; color: var(--muted); }
+.bean-board li.lead .bean-rank { color: #5a6b33; }
+.bean-name { flex: 1; min-width: 0; overflow: hidden; font-size: 21px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* Answered state is a dot AND the title text, never colour alone. */
+.bean-dot { width: 12px; height: 12px; background: transparent; border: 2px solid var(--line); border-radius: 50%; }
+.bean-dot.in { background: #5a6b33; border-color: #5a6b33; }
+.bean-bar { width: 26%; height: 12px; overflow: hidden; background: #e8e6dd; border-radius: 100px; }
+.bean-bar i { display: block; height: 100%; background: #5a6b33; border-radius: 100px; }
+.bean-score { min-width: 104px; font-family: var(--mono); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.bean-delta { min-width: 86px; font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; }
+
+@media (max-width: 900px) {
+  .bean-topline { flex-direction: column; }
+  .bean-row { flex-wrap: wrap; }
+  .bean-steppers { order: 3; width: 100%; justify-content: space-between; }
+  .bean-amount { text-align: left; }
+  .bean-stage { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .bean-stage-clock { font-size: 56px; }
+  .bean-stage-right { align-items: flex-start; }
+  .bean-bar { display: none; }
+  .bean-name { font-size: 17px; }
+  .bean-score { font-size: 20px; min-width: 84px; }
+}
+
+/* Full-screen for the smart board: the game owns the screen, and everything
+   steps up a size because it is being read from the back of the room. */
+.bean-present { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; padding: 18px 26px 26px; overflow-y: auto; background: var(--paper, #f8f7f3); }
+.bean-present-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.bean-present-top span { font-family: var(--mono); font-size: 12px; letter-spacing: .22em; color: var(--muted); }
+.bean-present-body { display: flex; flex-direction: column; flex: 1; }
+.bean-present .bean-stage { padding: 30px 36px; }
+.bean-present .bean-stage-left h2 { font-size: 54px; }
+.bean-present .bean-stage-clock { font-size: 104px; }
+.bean-present .bean-stage-right strong { font-size: 44px; }
+.bean-present .bean-board li { padding: 14px 20px; }
+.bean-present .bean-name { font-size: 28px; }
+.bean-present .bean-score { font-size: 34px; min-width: 132px; }
+.bean-present .bean-rank { font-size: 28px; min-width: 44px; }
+.bean-present .bean-bar { height: 16px; }

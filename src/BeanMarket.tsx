@@ -1,0 +1,350 @@
+/**
+ * Bean Market — the live in-class game. See LIVE_GAME_PLAN.md.
+ *
+ * TeacherBeanMarket is BOTH the control panel and the projector: Justin signs
+ * in on the smart board, so one screen is read from twenty feet away and
+ * clicked from arm's length. The leaderboard wins the layout; controls sit in
+ * one strip; destructive actions confirm, because a mis-click is public.
+ *
+ * Both sides poll every 2s. There is no socket and no server timer: the server
+ * hands back secondsRemaining and the client counts down locally between
+ * polls, which self-corrects a wrong Chromebook clock with no offset maths.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { api } from "./api";
+import {
+  BEAN, DEFAULT_OUTCOMES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
+  formatBeans, formatBp, outcomeLabel, allocationError, type Allocation,
+} from "../shared/live-game";
+
+const POLL_MS = 2000;
+
+/** Counts down locally between polls; re-syncs whenever the server answers. */
+function useCountdown(serverSeconds: number | undefined, tick: number) {
+  const [left, setLeft] = useState(serverSeconds ?? 0);
+  useEffect(() => { setLeft(serverSeconds ?? 0); }, [serverSeconds, tick]);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [left]);
+  return left;
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+// ---------------------------------------------------------------------------
+// Student
+// ---------------------------------------------------------------------------
+
+export function BeanMarket({ onBack }: { onBack?: () => void }) {
+  const [state, setState] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<Allocation>({ savings: 0, market: 0, cash: 100 });
+  const [polls, setPolls] = useState(0);
+  const touched = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<any>("/api/class/game", { cache: "no-store" });
+      setState(r);
+      setPolls((n) => n + 1);
+      // Do not yank the sliders out from under a student mid-think; only adopt
+      // the server's copy before they have touched anything this round.
+      if (!touched.current && r.game?.allocation) setDraft(r.game.allocation);
+    } catch (e: any) { setErr(e.message); }
+  }, []);
+
+  useEffect(() => { void load(); const t = window.setInterval(load, POLL_MS); return () => window.clearInterval(t); }, [load]);
+
+  const game = state?.game;
+  const left = useCountdown(game?.secondsRemaining, polls);
+  useEffect(() => { touched.current = false; }, [game?.round]);
+
+  if (!state) return <div className="bean-game"><p>Loading…</p></div>;
+  if (!game) return (
+    <div className="bean-game">
+      {onBack && <button className="ghost" onClick={onBack}>Back</button>}
+      <div className="panel"><p className="hint">No game is running. Your teacher will start one.</p></div>
+    </div>
+  );
+
+  const ended = game.status === "ended";
+  const total = draft.savings + draft.market + draft.cash;
+  const problem = allocationError(draft);
+  const step = (k: keyof Allocation, by: number) => {
+    touched.current = true;
+    setDraft((d) => ({ ...d, [k]: Math.max(0, Math.min(100, d[k] + by)) }));
+  };
+
+  const submit = async () => {
+    if (busy || problem) return;
+    setBusy(true); setErr("");
+    try { setState(await api<any>("/api/class/game/allocate", { method: "POST", body: JSON.stringify(draft) })); }
+    catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="bean-game">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "start" }}>
+        <div>
+          <div className="eyebrow">Bean Market</div>
+          <h2>{ended ? "Final results" : `Round ${game.round} of ${game.roundCount}`}</h2>
+        </div>
+        {onBack && <button className="ghost" onClick={onBack}>Back</button>}
+      </div>
+
+      <div className="bean-topline">
+        <div className="bean-balance">
+          <span>Your beans</span>
+          <strong>{formatBeans(game.balanceCents)}</strong>
+          <em className={game.balanceCents >= game.startingCents ? "up" : "down"}>
+            {game.balanceCents >= game.startingCents ? "+" : "−"}
+            {formatBeans(Math.abs(game.balanceCents - game.startingCents))} since the start
+          </em>
+        </div>
+        {!ended && <div className={`bean-clock${left <= 10 ? " urgent" : ""}`}><span>Time left</span><strong>{clock(left)}</strong></div>}
+      </div>
+
+      {game.lastOutcomeBp != null && (
+        <div className={`bean-outcome ${game.lastOutcomeBp >= 0 ? "good" : "bad"}`}>
+          Last round the market was <strong>{formatBp(game.lastOutcomeBp)}</strong> — {outcomeLabel(game.lastOutcomeBp)}
+        </div>
+      )}
+
+      {err && <div className="error" role="alert">{err}</div>}
+
+      {ended ? (
+        <div className="panel"><p>The game is over. Your teacher has the final board.</p></div>
+      ) : left <= 0 ? (
+        <div className="panel"><p className="hint">Round closed — waiting for the results…</p></div>
+      ) : (
+        <>
+          <div className="panel bean-alloc">
+            <h3>Where do your beans go this round?</h3>
+            <p className="hint">Split 100% across the three. Savings always grows a little. The market could do anything. Cash does nothing — and nothing can happen to it.</p>
+            {([
+              ["savings", "Savings", "always +2%"],
+              ["market", "Stock Market", "this round's market"],
+              ["cash", "Cash", "no gain, no risk"],
+            ] as const).map(([k, label, note]) => (
+              <div className="bean-row" key={k}>
+                <div className="bean-row-label"><strong>{label}</strong><span className="small">{note}</span></div>
+                <div className="bean-steppers">
+                  <button className="ghost" onClick={() => step(k, -10)} aria-label={`${label} down 10`}>−10</button>
+                  <button className="ghost" onClick={() => step(k, -5)} aria-label={`${label} down 5`}>−5</button>
+                  <span className="bean-pct">{draft[k]}%</span>
+                  <button className="ghost" onClick={() => step(k, 5)} aria-label={`${label} up 5`}>+5</button>
+                  <button className="ghost" onClick={() => step(k, 10)} aria-label={`${label} up 10`}>+10</button>
+                </div>
+                <span className="bean-amount">{formatBeans(Math.round((game.balanceCents * draft[k]) / 100))}</span>
+              </div>
+            ))}
+            <div className={`bean-total${total === 100 ? " ok" : ""}`}>
+              Total <strong>{total}%</strong>{total !== 100 && <span> — needs to be 100%</span>}
+            </div>
+          </div>
+
+          <div className="row" style={{ marginTop: 12, alignItems: "center", gap: 12 }}>
+            <button disabled={busy || !!problem} onClick={submit}>
+              {busy ? "Locking in…" : game.submitted ? "Change my answer" : "Lock it in"}
+            </button>
+            {game.submitted && <span className="small">Locked in. You can change it until the clock runs out.</span>}
+            {!game.submitted && <span className="small">No answer by the buzzer = all your beans sit in cash.</span>}
+          </div>
+        </>
+      )}
+
+      {game.history?.length > 0 && (
+        <div className="panel" style={{ marginTop: 14 }}>
+          <h3>Your rounds</h3>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Round</th><th>Savings</th><th>Market</th><th>Cash</th><th>Started</th><th>Ended</th></tr></thead>
+            <tbody>
+              {game.history.map((h: any) => (
+                <tr key={h.round_no}>
+                  <td>{h.round_no}</td><td>{h.savings_pct}%</td><td>{h.market_pct}%</td><td>{h.cash_pct}%</td>
+                  <td>{formatBeans(h.opening_cents)}</td>
+                  <td className={h.closing_cents >= h.opening_cents ? "up" : "down"}>{formatBeans(h.closing_cents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Teacher / smart board
+// ---------------------------------------------------------------------------
+
+export function TeacherBeanMarket({ classId }: { classId: string }) {
+  const [state, setState] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [polls, setPolls] = useState(0);
+  const [confirm, setConfirm] = useState<"reopen" | "end" | null>(null);
+  const [present, setPresent] = useState(false);
+  const [rounds, setRounds] = useState(String(DEFAULT_ROUNDS));
+  const [seconds, setSeconds] = useState(String(DEFAULT_SECONDS_PER_ROUND));
+  const [beans, setBeans] = useState(String(DEFAULT_STARTING_CENTS / BEAN));
+
+  const load = useCallback(async () => {
+    if (!classId) return;
+    try { setState(await api<any>(`/api/teacher/game?classId=${classId}`, { cache: "no-store" })); setPolls((n) => n + 1); }
+    catch (e: any) { setErr(e.message); }
+  }, [classId]);
+  useEffect(() => { void load(); const t = window.setInterval(load, POLL_MS); return () => window.clearInterval(t); }, [load]);
+
+  const game = state?.game;
+  const left = useCountdown(game?.secondsRemaining, polls);
+
+  const post = async (url: string, body?: any) => {
+    setBusy(true); setErr(""); setConfirm(null);
+    try { setState(await api<any>(url, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) })); }
+    catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  if (!state) return <p className="small">Loading…</p>;
+
+  if (!game || game.status === "ended") {
+    const board = state.leaderboard ?? [];
+    return (
+      <div className="bean-teacher">
+        {game?.status === "ended" && board.length > 0 && (
+          <>
+            <div className="bean-board-head"><h2>Final standings</h2><span>{game.roundCount} rounds</span></div>
+            <Board rows={board} startingCents={game.startingCents} />
+          </>
+        )}
+        {err && <div className="error" role="alert">{err}</div>}
+        <div className="panel" style={{ marginTop: 14 }}>
+          <h2>Start a Bean Market game</h2>
+          <p className="hint">Everyone in this class plays. The market sequence is fixed now, so you can see the whole game before you start — the crash sits at round 6 by default.</p>
+          <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+            <div className="field"><label htmlFor="bm-rounds">Rounds</label>
+              <input id="bm-rounds" value={rounds} onChange={(e) => setRounds(e.target.value)} inputMode="numeric" /></div>
+            <div className="field"><label htmlFor="bm-secs">Seconds per round</label>
+              <input id="bm-secs" value={seconds} onChange={(e) => setSeconds(e.target.value)} inputMode="numeric" /></div>
+            <div className="field"><label htmlFor="bm-beans">Starting beans</label>
+              <input id="bm-beans" value={beans} onChange={(e) => setBeans(e.target.value)} inputMode="numeric" /></div>
+          </div>
+          <div className="bean-deck">
+            {DEFAULT_OUTCOMES.slice(0, Number(rounds) || 0).map((bp, i) => (
+              <span key={i} className={`bean-chip ${bp >= 0 ? "good" : "bad"}`}>R{i + 1} {formatBp(bp)}</span>
+            ))}
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <button disabled={busy || !classId} onClick={() => post("/api/teacher/game", {
+              classId, roundCount: Number(rounds), secondsPerRound: Number(seconds),
+              startingCents: Math.round(Number(beans) * BEAN),
+            })}>{busy ? "Starting…" : "Start game"}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const waiting = game.playerCount - game.submittedCount;
+
+  // On the smart board the game should own the screen. The same markup is
+  // rendered either inline (while setting up) or full-bleed through a portal
+  // (while playing), so there is only one thing to keep correct.
+  const stage = (
+    <>
+      <div className="bean-stage">
+        <div className="bean-stage-left">
+          <span className="eyebrow">Bean Market · live</span>
+          <h2>Round {game.round} <small>of {game.roundCount}</small></h2>
+          {game.lastOutcomeBp != null && (
+            <p className={`bean-last ${game.lastOutcomeBp >= 0 ? "good" : "bad"}`}>
+              Last round: <strong>{formatBp(game.lastOutcomeBp)}</strong> {outcomeLabel(game.lastOutcomeBp)}
+            </p>
+          )}
+        </div>
+        <div className={`bean-stage-clock${left <= 10 ? " urgent" : ""}`}>{clock(left)}</div>
+        <div className="bean-stage-right">
+          <strong>{game.submittedCount}/{game.playerCount}</strong>
+          <span>{waiting === 0 ? "everyone is in" : `${waiting} still deciding`}</span>
+        </div>
+      </div>
+
+      {err && <div className="error" role="alert">{err}</div>}
+
+      <div className="bean-controls">
+        <button disabled={busy} onClick={() => post(`/api/teacher/game/${game.id}/advance`)}>
+          {game.round >= game.roundCount ? "Reveal & finish" : `Reveal round ${game.round} → start ${game.round + 1}`}
+        </button>
+        <button className="ghost" disabled={busy} onClick={() => setConfirm("reopen")}>Redo this round</button>
+        <button className="ghost" disabled={busy} onClick={() => setConfirm("end")}>End game</button>
+      </div>
+
+      {confirm && (
+        <div className="confirm">
+          <p><strong>
+            {confirm === "reopen"
+              ? `Redo round ${game.round}? Every answer for this round is thrown away and the clock restarts.`
+              : "End the game now? The current round is resolved and no more rounds are played."}
+          </strong></p>
+          <div className="row">
+            <button disabled={busy} onClick={() => post(`/api/teacher/game/${game.id}/${confirm === "reopen" ? "reopen" : "end"}`)}>
+              Yes, {confirm === "reopen" ? "redo it" : "end it"}
+            </button>
+            <button className="ghost" onClick={() => setConfirm(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      <Board rows={state.leaderboard ?? []} startingCents={game.startingCents} showSubmitted />
+    </>
+  );
+
+  if (present) {
+    return createPortal(
+      <div className="bean-present" role="dialog" aria-modal="true" aria-label="Bean Market, live">
+        <div className="bean-present-top">
+          <span>SIMLIFE · BEAN MARKET</span>
+          <button className="ghost" onClick={() => setPresent(false)}>Exit full screen ×</button>
+        </div>
+        <div className="bean-present-body">{stage}</div>
+      </div>,
+      document.body);
+  }
+
+  return (
+    <div className="bean-teacher">
+      <div className="row" style={{ justifyContent: "flex-end", marginBottom: 8 }}>
+        <button className="ghost" onClick={() => setPresent(true)}>Full screen for the board ⤢</button>
+      </div>
+      {stage}
+    </div>
+  );
+}
+
+/** Projector-scale standings. Readable from the back of the room. */
+function Board({ rows, startingCents, showSubmitted }: { rows: any[]; startingCents: number; showSubmitted?: boolean }) {
+  if (!rows.length) return <p className="small">No students in this class yet.</p>;
+  const top = rows[0]?.balanceCents ?? 0;
+  return (
+    <ol className="bean-board">
+      {rows.map((r, i) => (
+        <li key={r.userId} className={i === 0 ? "lead" : ""}>
+          <span className="bean-rank">{i + 1}</span>
+          <span className="bean-name">{r.name}</span>
+          {showSubmitted && <span className={`bean-dot${r.submitted ? " in" : ""}`} aria-label={r.submitted ? "answered" : "still deciding"} />}
+          <span className="bean-bar"><i style={{ width: `${top > 0 ? Math.max(2, Math.round((r.balanceCents / top) * 100)) : 2}%` }} /></span>
+          <span className="bean-score">{formatBeans(r.balanceCents)}</span>
+          <span className={`bean-delta ${r.changeCents >= 0 ? "up" : "down"}`}>
+            {r.changeCents >= 0 ? "+" : "−"}{formatBeans(Math.abs(r.changeCents))}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}

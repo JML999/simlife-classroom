@@ -8,7 +8,7 @@ export class LifeEventError extends Error {
   constructor(code: LifeEventError["code"], message: string) { super(message); this.code = code; }
 }
 
-export const LIFE_EVENT_OPTIONS = [
+const LEGACY_LIFE_EVENT_OPTIONS = [
   { key: "inheritance", title: "Small inheritance", type: "deposit", amountCents: 20000, description: "$200 arrives in checking." },
   { key: "tax_refund", title: "Tax refund", type: "deposit", amountCents: 10000, description: "$100 arrives in checking." },
   { key: "side_gig", title: "Weekend side gig", type: "deposit", amountCents: 7500, description: "$75 arrives in checking." },
@@ -22,6 +22,27 @@ export const LIFE_EVENT_OPTIONS = [
   { key: "credit_card_garnishment", title: "Unpaid credit card", type: "garnishment", amountCents: 75000, description: "A $750 credit-card claim takes future paychecks until repaid. Any paycheck amount above the remaining debt goes to checking. Simplified classroom rule." },
 ] as const;
 
+/** Current weekly pool. Keep the legacy catalog above for saved/pending events. */
+export const LIFE_EVENT_OPTIONS = [
+  { key: "groceries", title: "Grocery run", type: "bill", amountCents: 9500, description: "A $95 grocery bill arrives, due in 7 days." },
+  { key: "utilities", title: "Utility bill", type: "bill", amountCents: 8500, description: "An $85 electricity and water bill arrives, due in 7 days." },
+  { key: "parking_ticket", title: "Parking ticket", type: "bill", amountCents: 4000, description: "A $40 ticket arrives, due in 7 days." },
+  { key: "flat_tire", title: "Flat tire", type: "bill", amountCents: 6000, description: "A $60 repair bill arrives, due in 7 days." },
+  { key: "phone_repair", title: "Phone repair", type: "bill", amountCents: 9000, description: "A $90 repair bill arrives, due in 7 days." },
+  { key: "prescription", title: "Prescription pickup", type: "bill", amountCents: 2500, description: "A $25 pharmacy bill arrives, due in 7 days." },
+  { key: "household_supplies", title: "Household supplies", type: "bill", amountCents: 4500, description: "A $45 household supplies bill arrives, due in 7 days." },
+  { key: "vet_visit", title: "Vet visit", type: "bill", amountCents: 12000, description: "A $120 vet bill arrives, due in 7 days." },
+  { key: "side_gig", title: "Weekend side gig", type: "deposit", amountCents: 7500, description: "$75 arrives in checking." },
+  { key: "rebate", title: "Unexpected rebate", type: "deposit", amountCents: 5000, description: "$50 arrives in checking." },
+] as const;
+type SavedOption = { key: string; title: string; type: "bill" | "deposit" | "job" | "garnishment"; amountCents: number; description: string };
+function eventOption(row: EventRow): SavedOption {
+  const payload = JSON.parse(row.payload);
+  const option = payload.option ?? LEGACY_LIFE_EVENT_OPTIONS.find(item => item.key === row.event_key);
+  if (!option) throw new LifeEventError("NOT_FOUND", "This saved life event is unavailable.");
+  return option;
+}
+
 type EventRow = { id: string; user_id: string; class_id: string; event_date: string; event_key: string; payload: string; status: string; created_at: string; applied_at: string | null };
 
 function classDate(now = new Date()): string {
@@ -31,31 +52,18 @@ function classDate(now = new Date()): string {
 }
 
 function publicEvent(row: EventRow) {
-  const option = LIFE_EVENT_OPTIONS.find((item) => item.key === row.event_key)!;
+  const option = eventOption(row);
   const payload = JSON.parse(row.payload);
   return { id: row.id, userId: row.user_id, classId: row.class_id, date: row.event_date,
-    index: payload.wheelIndex ?? LIFE_EVENT_OPTIONS.findIndex((item) => item.key === row.event_key), key: row.event_key,
+    index: LIFE_EVENT_OPTIONS.findIndex((item) => item.key === row.event_key), key: row.event_key,
     title: payload.resultTitle ?? option.title, description: payload.description ?? option.description, type: option.type,
     amountCents: option.amountCents, newJobTitle: payload.newJobTitle ?? null,
     newPayCents: payload.newPayCents ?? null, status: row.status, createdAt: row.created_at, appliedAt: row.applied_at };
 }
 
-type PayRow = { id: string; job_pay_cents: number };
-
-function careerTier(studentId: string, pays: PayRow[]): "top" | "bottom" | "middle" {
-  if (pays.length < 2) return "middle";
-  const ranked = [...pays].sort((a, b) => Number(a.job_pay_cents) - Number(b.job_pay_cents));
-  if (Number(ranked[0].job_pay_cents) === Number(ranked[ranked.length - 1].job_pay_cents)) return "middle";
-  const bandSize = Math.max(1, Math.ceil(ranked.length * .05));
-  const pay = Number(ranked.find((row) => row.id === studentId)?.job_pay_cents);
-  if (pay >= Number(ranked[ranked.length - bandSize].job_pay_cents)) return "top";
-  if (pay <= Number(ranked[bandSize - 1].job_pay_cents)) return "bottom";
-  return "middle";
-}
-
 async function applyEvent(row: EventRow, actorId: string): Promise<void> {
   if (row.status === "applied") return;
-  const option = LIFE_EVENT_OPTIONS.find((item) => item.key === row.event_key)!;
+  const option = eventOption(row);
   if (option.type === "deposit") {
     await postIncome({ userId: row.user_id, actorId, label: `Life event: ${option.title}`,
       amountCents: option.amountCents, idempotencyKey: `life:${row.id}` });
@@ -86,41 +94,11 @@ export async function spinLifeEvent(opts: { classId: string; studentId: string; 
     const existing = await tx.one<EventRow>(`SELECT * FROM life_events WHERE user_id = ? AND event_date = ?`, [opts.studentId, eventDate]);
     if (existing) return existing;
     if (!student.job_title || !Number(student.job_pay_cents)) throw new LifeEventError("NOT_READY", "Assign this student a job and paycheck before spinning.");
-    let index = opts.drawIndex ?? randomInt(LIFE_EVENT_OPTIONS.length);
+    const index = opts.drawIndex ?? randomInt(LIFE_EVENT_OPTIONS.length);
     if (!Number.isInteger(index) || index < 0 || index >= LIFE_EVENT_OPTIONS.length) throw new LifeEventError("INVALID_INPUT", "Invalid wheel result.");
-    const pays = await tx.q<PayRow>(
-      `SELECT id, job_pay_cents FROM users WHERE class_id = ? AND role = 'student' AND job_pay_cents > 0`, [opts.classId]);
-    // A prior spin today must not shift everyone else's percentile bracket.
-    const earlier = await tx.q<{ user_id: string; payload: string }>(
-      `SELECT user_id, payload FROM life_events WHERE class_id = ? AND event_date = ?`, [opts.classId, eventDate]);
-    const payBeforeSpin = new Map(earlier.map((event) => {
-      const prior = Number(JSON.parse(event.payload).previousPayCents);
-      return [event.user_id, prior] as const;
-    }));
-    for (const row of pays) {
-      const prior = payBeforeSpin.get(row.id);
-      if (prior && prior > 0) row.job_pay_cents = prior;
-    }
-    const tier = careerTier(student.id, pays);
-    // High earners receive the career twist on every spin, even when a cash or bill wedge was drawn.
-    // Keep the animated landing consistent with the actual event.
-    if (tier === "top" && index !== 8 && index !== 9) index = 9;
-    // Both career wedges are surprises. Pay rank determines the outcome at the extremes.
-    const outcomeIndex = tier === "top" ? 9 : tier === "bottom" && (index === 8 || index === 9) ? 8 : index;
-    const option = LIFE_EVENT_OPTIONS[outcomeIndex];
-    const previousPay = Number(student.job_pay_cents);
-    const isDeliveryDriver = /door\s*dash/i.test(student.job_title || "");
-    const payload = option.key === "promotion"
-      ? { wheelIndex: index, previousPayCents: previousPay,
-        newJobTitle: isDeliveryDriver && tier === "bottom" ? "Delivery Operations Coordinator" : `${student.job_title} (promoted)`,
-        newPayCents: tier === "bottom" ? Math.max(Math.round(previousPay * 1.25), previousPay + 10000) : Math.round(previousPay * 1.1),
-        ...(isDeliveryDriver && tier === "bottom" ? {
-          resultTitle: "New job assignment",
-          description: "Your delivery experience earns you a coordinator role and a higher paycheck."
-        } : {}) }
-      : option.key === "layoff"
-        ? { wheelIndex: index, previousPayCents: previousPay, newJobTitle: "Cashier at Arby's", newPayCents: Math.max(1, Math.min(40000, Math.round(previousPay * .85))) }
-        : { previousPayCents: previousPay };
+    const option = LIFE_EVENT_OPTIONS[index];
+    // Freeze the actual terms so future pool edits cannot change an existing result or retry.
+    const payload = { option, wheelIndex: index, previousPayCents: Number(student.job_pay_cents) };
     const id = newId("life");
     await tx.run(`INSERT INTO life_events (id, user_id, class_id, event_date, event_key, payload, status, created_at)
       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(user_id, event_date) DO NOTHING`,

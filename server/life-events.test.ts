@@ -20,22 +20,22 @@ before(async () => {
 });
 
 test("a deposit spin reaches checking once and cannot reroll that day", async () => {
-  const first = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-a", actorId: "teacher", now, drawIndex: 0 });
-  const again = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-a", actorId: "teacher", now, drawIndex: 4 });
+  const first = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-a", actorId: "teacher", now, drawIndex: 8 });
+  const again = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-a", actorId: "teacher", now, drawIndex: 3 });
   assert.equal(first.id, again.id);
-  assert.equal(first.key, "inheritance");
+  assert.equal(first.key, "side_gig");
   assert.equal(first.status, "applied");
   const account = await db.one<{ checking_cents: number }>(`SELECT checking_cents FROM bank_accounts WHERE user_id = 'wheel-a'`);
-  assert.equal(Number(account?.checking_cents), 20000);
+  assert.equal(Number(account?.checking_cents), 7500);
   await db.run(`UPDATE life_events SET status = 'pending' WHERE id = ?`, [first.id]);
   await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-a", actorId: "teacher", now });
-  assert.equal(Number((await db.one<{ checking_cents: number }>(`SELECT checking_cents FROM bank_accounts WHERE user_id = 'wheel-a'`))?.checking_cents), 20000);
+  assert.equal(Number((await db.one<{ checking_cents: number }>(`SELECT checking_cents FROM bank_accounts WHERE user_id = 'wheel-a'`))?.checking_cents), 7500);
   const postings = await db.q(`SELECT id FROM income_postings WHERE user_id = 'wheel-a'`);
   assert.equal(postings.length, 1);
 });
 
 test("an expense creates a payable bill without silently withdrawing cash", async () => {
-  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-b", actorId: "teacher", now, drawIndex: 4 });
+  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-b", actorId: "teacher", now, drawIndex: 3 });
   assert.equal(event.key, "flat_tire");
   const bills = await db.q<{ title: string; amount_cents: number; paid_cents: number }>(`SELECT title, amount_cents, paid_cents FROM bills WHERE user_id = 'wheel-b'`);
   assert.deepEqual(bills.map((bill) => [bill.title, Number(bill.amount_cents), Number(bill.paid_cents)]), [["Flat tire", 6000, 0]]);
@@ -45,77 +45,42 @@ test("an expense creates a payable bill without silently withdrawing cash", asyn
   assert.equal((await life.studentLifeEvents("wheel-b")).length, 1);
 });
 
-test("layoff immediately assigns the Arby's cashier role and a lower paycheck", async () => {
-  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-c", actorId: "teacher", now, drawIndex: 9 });
-  assert.equal(event.newJobTitle, "Cashier at Arby's");
-  assert.equal(event.newPayCents, 40000);
-  const student = await db.one<{ job_title: string; job_pay_cents: number }>(`SELECT job_title, job_pay_cents FROM users WHERE id = 'wheel-c'`);
-  assert.deepEqual([student?.job_title, Number(student?.job_pay_cents)], ["Cashier at Arby's", 40000]);
+test("weekly expenses apply equally regardless of salary and leave jobs unchanged", async () => {
+  await db.run(`UPDATE users SET job_pay_cents = 2500000 WHERE id = 'wheel-c'`);
+  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-c", actorId: "teacher", now, drawIndex: 0 });
+  assert.equal(event.key, "groceries");
+  assert.equal(event.amountCents, 9500);
+  const student = await db.one<any>(`SELECT job_title, job_pay_cents FROM users WHERE id = 'wheel-c'`);
+  assert.equal(student.job_title, "Electrician"); assert.equal(student.job_pay_cents, 2500000);
+  assert.equal(life.LIFE_EVENT_OPTIONS.length, 10);
+  assert.equal(life.LIFE_EVENT_OPTIONS.filter(e => e.type === "bill").length, 8);
   await assert.rejects(() => life.spinLifeEvent({ classId: "wrong-class", studentId: "wheel-no-job", actorId: "teacher", now }), /selected period/);
   await assert.rejects(() => life.spinLifeEvent({ classId: "wheel-class", studentId: "wheel-no-job", actorId: "teacher", now }), /Assign this student a job/);
 });
 
-test("career wedges use the highest and lowest five percent of assigned pay in that period", async () => {
-  await db.run(`INSERT INTO classes (id, name, join_code, trading_frozen, created_at) VALUES ('ranked-class', 'Ranked Class', 'RANKED', 0, ?)`, [now.toISOString()]);
-  for (let i = 0; i < 20; i++) {
-    const id = `ranked-${i}`;
-    const title = i === 0 ? "DoorDash Delivery Driver" : i === 19 ? "Cardiologist" : "Office Assistant";
-    const pay = i === 0 ? 20000 : i === 19 ? 2500000 : 40000 + i * 1000;
-    await db.run(`INSERT INTO users (id, name, role, class_id, job_title, job_pay_cents, created_at)
-      VALUES (?, ?, 'student', 'ranked-class', ?, ?, ?)`, [id, id, title, pay, now.toISOString()]);
-  }
-  const top = await life.spinLifeEvent({ classId: "ranked-class", studentId: "ranked-19", actorId: "teacher", now, drawIndex: 8 });
-  assert.equal(top.index, 8, "the animation lands on the career wedge that was drawn");
-  assert.equal(top.key, "layoff");
-  assert.equal(top.newJobTitle, "Cashier at Arby's");
-  assert.equal(top.newPayCents, 40000);
-  const nextHighest = await life.spinLifeEvent({ classId: "ranked-class", studentId: "ranked-18", actorId: "teacher", now, drawIndex: 8 });
-  assert.equal(nextHighest.key, "promotion", "the first layoff must not move the next earner into today's top bracket");
-  const bottom = await life.spinLifeEvent({ classId: "ranked-class", studentId: "ranked-0", actorId: "teacher", now, drawIndex: 9 });
-  assert.equal(bottom.index, 9);
-  assert.equal(bottom.key, "promotion");
-  assert.equal(bottom.title, "New job assignment");
-  assert.equal(bottom.newJobTitle, "Delivery Operations Coordinator");
-  assert.equal(bottom.newPayCents, 30000);
-  const studentNotice = (await life.studentLifeEvents("ranked-0"))[0];
-  assert.equal(studentNotice?.title, "New job assignment");
-  assert.equal("key" in studentNotice, false);
-  assert.equal("index" in studentNotice, false);
-  assert.equal(/percent|bracket|rank/i.test(studentNotice.description), false);
-  const middle = await life.spinLifeEvent({ classId: "ranked-class", studentId: "ranked-10", actorId: "teacher", now, drawIndex: 8 });
-  assert.equal(middle.key, "promotion");
-  assert.equal(middle.newPayCents, 55000);
-  const saved = await db.one<{ event_key: string; payload: string }>(`SELECT event_key, payload FROM life_events WHERE id = ?`, [bottom.id]);
-  assert.equal(saved?.event_key, "promotion");
-  assert.equal(JSON.parse(saved!.payload).wheelIndex, 9);
-});
-
-
-test("highest earners receive the Arby's job even when a non-career event is drawn", async () => {
-  await db.run(`INSERT INTO classes (id, name, join_code, trading_frozen, created_at) VALUES ('auto-class', 'Automatic Class', 'AUTO', 0, ?)`, [now.toISOString()]);
-  for (let i = 0; i < 20; i++) {
-    await db.run(`INSERT INTO users (id, name, role, class_id, job_title, job_pay_cents, created_at)
-      VALUES (?, ?, 'student', 'auto-class', 'Test job', ?, ?)`, [`auto-${i}`, `auto-${i}`, 40000 + i * 10000, now.toISOString()]);
-  }
-  const top = await life.spinLifeEvent({ classId: "auto-class", studentId: "auto-19", actorId: "teacher", now, drawIndex: 0 });
-  assert.equal(top.key, "layoff");
-  assert.equal(top.index, 9, "animation must land on a career twist rather than inheritance");
-  assert.equal(top.newJobTitle, "Cashier at Arby's");
-  assert.equal(top.newPayCents, 40000);
-  assert.equal((await db.q(`SELECT id FROM income_postings WHERE user_id = 'auto-19'`)).length, 0);
-  const next = await life.spinLifeEvent({ classId: "auto-class", studentId: "auto-18", actorId: "teacher", now, drawIndex: 0 });
-  assert.equal(next.key, "inheritance", "earlier layoffs must not move another student into the top bracket");
-  const repeat = await life.spinLifeEvent({ classId: "auto-class", studentId: "auto-19", actorId: "teacher", now, drawIndex: 4 });
-  assert.equal(repeat.id, top.id);
-  assert.equal(repeat.newJobTitle, "Cashier at Arby's");
+test("saved terms survive pool changes and legacy career history remains readable", async () => {
+  await db.run(`INSERT INTO life_events (id,user_id,class_id,event_date,event_key,payload,status,created_at) VALUES ('legacy-layoff','wheel-no-job','wheel-class','2026-09-27','layoff',?,'applied',?)`,[JSON.stringify({newJobTitle:"Cashier at Arby's",newPayCents:40000}),now.toISOString()]);
+  const history = (await life.classLifeEvents("wheel-class")).find(e => e.id === 'legacy-layoff')!;
+  assert.equal(history.title,"Laid off, then rehired"); assert.equal(history.index,-1);
+  const first=await life.spinLifeEvent({classId:"wheel-class",studentId:"wheel-a",actorId:"teacher",now:new Date("2026-09-29T14:00:00Z"),drawIndex:1});
+  assert.equal(first.key,"utilities"); assert.equal(first.amountCents,8500);
+  const saved=await db.one<any>(`SELECT payload FROM life_events WHERE id=?`,[first.id]);
+  assert.equal(JSON.parse(saved.payload).option.amountCents,8500);
+  const bills=await db.q<any>(`SELECT amount_cents,due_at FROM bills WHERE user_id='wheel-a'`);
+  assert.equal(bills[0].amount_cents,8500);
+  const replay=await life.spinLifeEvent({classId:"wheel-class",studentId:"wheel-a",actorId:"teacher",now:new Date("2026-09-29T14:00:00Z"),drawIndex:9});
+  assert.equal(replay.id,first.id);
+  assert.equal((await db.q(`SELECT id FROM bills WHERE user_id='wheel-a'`)).length,1);
 });
 
 test("credit-card spin creates one $750 claim and wages repay it exactly once", async () => {
   const bank = await import("./bank.js");
   await db.run(`INSERT INTO users (id, name, role, class_id, job_title, job_pay_cents, created_at) VALUES ('claim-student', 'Claim Student', 'student', 'wheel-class', 'Electrician', 85000, ?)`, [now.toISOString()]);
-  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "claim-student", actorId: "teacher", now, drawIndex: 10 });
+  // Pending legacy results must still apply under the new pool without changing their terms.
+  await db.run(`INSERT INTO life_events (id,user_id,class_id,event_date,event_key,payload,status,created_at) VALUES ('legacy-claim','claim-student','wheel-class','2026-09-28','credit_card_garnishment','{}','pending',?)`,[now.toISOString()]);
+  const event = await life.spinLifeEvent({ classId: "wheel-class", studentId: "claim-student", actorId: "teacher", now });
   assert.equal(event.key, "credit_card_garnishment");
-  assert.equal(event.index, 10);
+  assert.equal(event.index, -1);
   assert.equal((await (await import("./student-admin.js")).deletionStatus("claim-student")).canDelete, false);
   // Recovery of a pending event must not create another claim.
   await db.run(`UPDATE life_events SET status = 'pending' WHERE id = ?`, [event.id]);

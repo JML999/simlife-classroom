@@ -619,6 +619,46 @@ export async function initSchema(): Promise<void> {
       module_key TEXT NOT NULL,
       PRIMARY KEY (class_id, module_key)
     )`,
+
+    // ---- Bean Market live game (LIVE_GAME_PLAN.md) ------------------------
+    // Two tables on purpose. No players table: the class roster is the player
+    // list, so nobody is left out for forgetting to press Join. No rounds
+    // table: the live round is three columns here, and every past round is
+    // already described by its action rows.
+    //
+    // `outcomes` is the full ordered market sequence in basis points, fixed
+    // when the game is created, so there is no runtime randomness and the
+    // teacher can see the whole game before class.
+    `CREATE TABLE IF NOT EXISTS game_sessions (
+      id TEXT PRIMARY KEY,
+      class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'running',
+      round_count INTEGER NOT NULL,
+      seconds_per_round INTEGER NOT NULL,
+      starting_cents INTEGER NOT NULL,
+      current_round INTEGER NOT NULL DEFAULT 1,
+      round_ends_at TEXT,
+      outcomes TEXT NOT NULL,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      ended_at TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_sl_game_class ON game_sessions(class_id, status)`,
+    `CREATE TABLE IF NOT EXISTS game_actions (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+      round_no INTEGER NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      savings_pct INTEGER NOT NULL,
+      market_pct INTEGER NOT NULL,
+      cash_pct INTEGER NOT NULL,
+      opening_cents INTEGER NOT NULL,
+      closing_cents INTEGER,
+      submitted_at TEXT,
+      resolved_at TEXT,
+      UNIQUE(session_id, round_no, user_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_sl_game_actions_user ON game_actions(session_id, user_id, round_no)`,
   ];
   for (const s of stmts) await b.run(s);
 }
