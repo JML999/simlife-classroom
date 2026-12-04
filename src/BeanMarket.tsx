@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { api } from "./api";
 import {
   BEAN, DEFAULT_OUTCOMES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
-  formatBeans, formatBp, outcomeLabel, allocationError, type Allocation,
+  formatBeans, formatBp, outcomeLabel,
 } from "../shared/live-game";
 
 const POLL_MS = 2000;
@@ -38,30 +38,103 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2,
 // Student
 // ---------------------------------------------------------------------------
 
+/** Ten coins, each worth a tenth of whatever the student currently has. */
+const COINS = 10;
+const PER_COIN_PCT = 100 / COINS;
+
+type Pot = "savings" | "market" | "cash";
+const POTS: { key: Pot; label: string; note: string }[] = [
+  { key: "savings", label: "Savings", note: "always grows a little" },
+  { key: "market", label: "Stock Market", note: "could go up or down" },
+  { key: "cash", label: "Cash", note: "stays exactly the same" },
+];
+
 export function BeanMarket({ onBack }: { onBack?: () => void }) {
   const [state, setState] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<Allocation>({ savings: 0, market: 0, cash: 100 });
   const [polls, setPolls] = useState(0);
+  // How many coins sit in each pot. Everything else is derived, so the UI can
+  // never disagree with itself about what has been allocated.
+  const [pots, setPots] = useState<Record<Pot, number>>({ savings: 0, market: 0, cash: 0 });
   const touched = useRef(false);
+
+  // Dragging: pointer events, so one code path covers mouse, finger and pen.
+  // HTML5 drag-and-drop never fires on touch, which would lock out every
+  // student on a phone.
+  const [drag, setDrag] = useState<{ from: Pot | "tray"; x: number; y: number; moved: boolean } | null>(null);
+  const [hover, setHover] = useState<Pot | "tray" | null>(null);
+  const potRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const trayRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     try {
       const r = await api<any>("/api/class/game", { cache: "no-store" });
-      setState(r);
-      setPolls((n) => n + 1);
-      // Do not yank the sliders out from under a student mid-think; only adopt
-      // the server's copy before they have touched anything this round.
-      if (!touched.current && r.game?.allocation) setDraft(r.game.allocation);
+      setState(r); setPolls((n) => n + 1);
+      if (!touched.current && r.game?.allocation) {
+        const a = r.game.allocation;
+        setPots({
+          savings: Math.round(a.savings / PER_COIN_PCT),
+          market: Math.round(a.market / PER_COIN_PCT),
+          cash: Math.round(a.cash / PER_COIN_PCT),
+        });
+      }
     } catch (e: any) { setErr(e.message); }
   }, []);
-
   useEffect(() => { void load(); const t = window.setInterval(load, POLL_MS); return () => window.clearInterval(t); }, [load]);
 
   const game = state?.game;
   const left = useCountdown(game?.secondsRemaining, polls);
-  useEffect(() => { touched.current = false; }, [game?.round]);
+  useEffect(() => { touched.current = false; setPots({ savings: 0, market: 0, cash: 0 }); }, [game?.round]);
+
+  const placed = pots.savings + pots.market + pots.cash;
+  const inTray = COINS - placed;
+
+  const zoneAt = (x: number, y: number): Pot | "tray" | null => {
+    for (const [name, el] of Object.entries(potRefs.current)) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return name as Pot;
+    }
+    const t = trayRef.current?.getBoundingClientRect();
+    if (t && x >= t.left && x <= t.right && y >= t.top && y <= t.bottom) return "tray";
+    return null;
+  };
+
+  const move = (from: Pot | "tray", to: Pot | "tray") => {
+    if (from === to) return;
+    touched.current = true;
+    setPots((p) => {
+      const n = { ...p };
+      if (from !== "tray") { if (n[from] <= 0) return p; n[from] -= 1; }
+      else if (COINS - (n.savings + n.market + n.cash) <= 0) return p;
+      if (to !== "tray") n[to] += 1;
+      return n;
+    });
+  };
+
+  const onDown = (from: Pot | "tray") => (e: React.PointerEvent) => {
+    if (from !== "tray" && pots[from] <= 0) return;
+    if (from === "tray" && inTray <= 0) return;
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag({ from, x: e.clientX, y: e.clientY, moved: false });
+  };
+  const onMove = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const moved = drag.moved || Math.abs(e.clientX - drag.x) > 6 || Math.abs(e.clientY - drag.y) > 6;
+    setDrag({ ...drag, x: e.clientX, y: e.clientY, moved });
+    if (moved) setHover(zoneAt(e.clientX, e.clientY));
+  };
+  const onUp = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const { from, moved } = drag;
+    const to = moved ? zoneAt(e.clientX, e.clientY) : null;
+    setDrag(null); setHover(null);
+    if (moved) { if (to) move(from, to); return; }
+    // A tap, not a drag: a coin in a pot goes back to the tray, and a tap on
+    // the tray does nothing (you tap the pot you want instead).
+    if (from !== "tray") move(from, "tray");
+  };
 
   if (!state) return <div className="bean-game"><p>Loading…</p></div>;
   if (!game) return (
@@ -72,24 +145,32 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
   );
 
   const ended = game.status === "ended";
-  const total = draft.savings + draft.market + draft.cash;
-  const problem = allocationError(draft);
-  const step = (k: keyof Allocation, by: number) => {
-    touched.current = true;
-    setDraft((d) => ({ ...d, [k]: Math.max(0, Math.min(100, d[k] + by)) }));
-  };
+  const perCoin = Math.round(game.balanceCents / COINS);
 
   const submit = async () => {
-    if (busy || problem) return;
+    if (busy || inTray !== 0) return;
     setBusy(true); setErr("");
-      // Send the round on screen, so an answer that arrives after the buzzer is
-      // refused rather than silently applied to the round that just opened.
-    try { setState(await api<any>("/api/class/game/allocate", {
-      method: "POST", body: JSON.stringify({ ...draft, round: game.round }),
-    })); }
-    catch (e: any) { setErr(e.message); }
+    try {
+      setState(await api<any>("/api/class/game/allocate", {
+        method: "POST",
+        body: JSON.stringify({
+          savings: pots.savings * PER_COIN_PCT,
+          market: pots.market * PER_COIN_PCT,
+          cash: pots.cash * PER_COIN_PCT,
+          // The round on screen, so an answer arriving after the buzzer is
+          // refused rather than applied to the round that just opened.
+          round: game.round,
+        }),
+      }));
+    } catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
   };
+
+  const coin = (from: Pot | "tray", i: number) => (
+    <button key={`${from}-${i}`} className="bean-coin" aria-label={from === "tray" ? "Unplaced coin" : `Coin in ${from}, tap to take it back`}
+      onPointerDown={onDown(from)} onPointerMove={onMove} onPointerUp={onUp}
+      onPointerCancel={() => { setDrag(null); setHover(null); }} />
+  );
 
   return (
     <div className="bean-game">
@@ -127,37 +208,48 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
         <div className="panel"><p className="hint">Round closed — waiting for the results…</p></div>
       ) : (
         <>
-          <div className="panel bean-alloc">
-            <h3>Where do your beans go this round?</h3>
-            <p className="hint">Split 100% across the three. Savings always grows a little. The market could do anything. Cash does nothing — and nothing can happen to it.</p>
-            {([
-              ["savings", "Savings", "always +2%"],
-              ["market", "Stock Market", "this round's market"],
-              ["cash", "Cash", "no gain, no risk"],
-            ] as const).map(([k, label, note]) => (
-              <div className="bean-row" key={k}>
-                <div className="bean-row-label"><strong>{label}</strong><span className="small">{note}</span></div>
-                <div className="bean-steppers">
-                  <button className="ghost" onClick={() => step(k, -10)} aria-label={`${label} down 10`}>−10</button>
-                  <button className="ghost" onClick={() => step(k, -5)} aria-label={`${label} down 5`}>−5</button>
-                  <span className="bean-pct">{draft[k]}%</span>
-                  <button className="ghost" onClick={() => step(k, 5)} aria-label={`${label} up 5`}>+5</button>
-                  <button className="ghost" onClick={() => step(k, 10)} aria-label={`${label} up 10`}>+10</button>
-                </div>
-                <span className="bean-amount">{formatBeans(Math.round((game.balanceCents * draft[k]) / 100))}</span>
-              </div>
-            ))}
-            <div className={`bean-total${total === 100 ? " ok" : ""}`}>
-              Total <strong>{total}%</strong>{total !== 100 && <span> — needs to be 100%</span>}
+          <div ref={trayRef} className={`panel bean-tray${hover === "tray" ? " over" : ""}`}>
+            <div className="bean-tray-head">
+              <h3>{inTray > 0 ? `Your ${COINS} coins — ${inTray} left to place` : "All coins placed"}</h3>
+              <span className="small">each coin = {formatBeans(perCoin)} beans</span>
             </div>
+            <div className="bean-coins">
+              {Array.from({ length: inTray }, (_, i) => coin("tray", i))}
+              {inTray === 0 && <span className="small">Drag a coin back here to change your mind.</span>}
+            </div>
+            <p className="small">Drag your coins into the pots below — or tap a coin in a pot to take it back.</p>
           </div>
 
+          <div className="bean-pots">
+            {POTS.map(({ key, label, note }) => (
+              <div key={key} ref={(el) => { potRefs.current[key] = el; }}
+                className={`panel bean-pot${hover === key ? " over" : ""}${drag?.moved ? " targetable" : ""}`}>
+                <button className="bean-pot-head" onClick={() => inTray > 0 && move("tray", key)}
+                  disabled={inTray === 0} aria-label={`Put a coin in ${label}`}>
+                  <strong>{label}</strong>
+                  <span className="small">{note}</span>
+                </button>
+                <div className="bean-coins bean-pot-coins">
+                  {Array.from({ length: pots[key] }, (_, i) => coin(key, i))}
+                  {pots[key] === 0 && <span className="small bean-pot-empty">drop coins here</span>}
+                </div>
+                <div className="bean-pot-foot">
+                  <strong>{pots[key] * PER_COIN_PCT}%</strong>
+                  <span>{formatBeans(perCoin * pots[key])} beans</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {drag?.moved && <div className="bean-coin-ghost" style={{ left: drag.x, top: drag.y }} />}
+
           <div className="row" style={{ marginTop: 12, alignItems: "center", gap: 12 }}>
-            <button disabled={busy || !!problem} onClick={submit}>
+            <button disabled={busy || inTray !== 0} onClick={submit}>
               {busy ? "Locking in…" : game.submitted ? "Change my answer" : "Lock it in"}
             </button>
-            {game.submitted && <span className="small">Locked in. You can change it until the clock runs out.</span>}
-            {!game.submitted && <span className="small">No answer by the buzzer = all your beans sit in cash.</span>}
+            {inTray > 0 && <span className="small">Place all {COINS} coins to lock in.</span>}
+            {game.submitted && inTray === 0 && <span className="small">Locked in. You can change it until the clock runs out.</span>}
+            {!game.submitted && inTray === 0 && <span className="small">No answer by the buzzer = all your beans sit in cash.</span>}
           </div>
         </>
       )}

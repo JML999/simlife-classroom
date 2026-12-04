@@ -1173,3 +1173,34 @@ table.sort-grid td.cell-none { background: repeating-linear-gradient(45deg, #f4f
 .bean-present .bean-score { font-size: 34px; min-width: 132px; }
 .bean-present .bean-rank { font-size: 28px; min-width: 44px; }
 .bean-present .bean-bar { height: 16px; }
+
+/* Coins and pots: the allocation is physical, so the constraint is visible —
+   leftover coins in the tray are the thing stopping you, not failed mental
+   arithmetic about whether three numbers add to a hundred. */
+.bean-tray { margin-top: 12px; }
+.bean-tray-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.bean-tray-head h3 { margin: 0; }
+.bean-coins { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 46px; margin: 10px 0 6px; }
+/* Coins are deliberately large: a Chromebook trackpad and a thumb both need
+   a target this size, and they have to read at the back of a classroom. */
+.bean-coin { width: 38px; height: 38px; padding: 0; background: radial-gradient(circle at 34% 30%, #cbd98f, #7d8f45 68%, #5a6b33); border: 2px solid #4a5a2a; border-radius: 50%; box-shadow: 0 2px 0 #40502a; cursor: grab; touch-action: none; user-select: none; }
+.bean-coin:hover { transform: translateY(-1px); }
+.bean-coin:active { cursor: grabbing; }
+.bean-coin-ghost { position: fixed; z-index: 60; width: 38px; height: 38px; background: radial-gradient(circle at 34% 30%, #cbd98f, #7d8f45 68%, #5a6b33); border: 2px solid #4a5a2a; border-radius: 50%; box-shadow: 0 8px 18px rgba(28,28,26,.3); transform: translate(-50%, -50%); pointer-events: none; }
+.bean-pots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.bean-pot { display: flex; flex-direction: column; padding: 16px; }
+.bean-pot.targetable { border-style: dashed; }
+.bean-pot.over { background: var(--olive-pale); border-color: var(--olive); border-style: solid; }
+.bean-pot-head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 8px; color: inherit; background: transparent; border: 0; border-radius: 8px; text-align: left; }
+.bean-pot-head:not(:disabled) { cursor: pointer; }
+.bean-pot-head:not(:disabled):hover { background: var(--olive-pale); }
+.bean-pot-head strong { font-size: 17px; }
+.bean-pot-coins { align-content: flex-start; min-height: 96px; padding: 8px; background: var(--panel-strong); border: 1px dashed var(--line); border-radius: 10px; }
+.bean-pot-empty { opacity: .7; }
+.bean-pot-foot { display: flex; align-items: baseline; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.bean-pot-foot strong { font-family: var(--mono); font-size: 22px; }
+.bean-pot-foot span { font-size: 12px; color: var(--muted); }
+@media (max-width: 760px) {
+  .bean-pots { grid-template-columns: 1fr; }
+  .bean-pot-coins { min-height: 60px; }
+}
