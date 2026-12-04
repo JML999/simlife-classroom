@@ -82,7 +82,11 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
   const submit = async () => {
     if (busy || problem) return;
     setBusy(true); setErr("");
-    try { setState(await api<any>("/api/class/game/allocate", { method: "POST", body: JSON.stringify(draft) })); }
+      // Send the round on screen, so an answer that arrives after the buzzer is
+      // refused rather than silently applied to the round that just opened.
+    try { setState(await api<any>("/api/class/game/allocate", {
+      method: "POST", body: JSON.stringify({ ...draft, round: game.round }),
+    })); }
     catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
   };

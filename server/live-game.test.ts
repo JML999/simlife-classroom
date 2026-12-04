@@ -162,6 +162,21 @@ test("a submission after the deadline is refused", async () => {
     (e: any) => e instanceof g.GameError);
 });
 
+test("a submission that lands after the buzzer does not leak into the next round", async () => {
+  const { classId, ids } = await freshClass(1);
+  const s = await g.createGame({ classId, roundCount: 3, outcomes: [1000, 1000, 1000], startingCents: 1000 });
+  // The buzzer goes while the student is still deciding.
+  await run(`UPDATE game_sessions SET round_ends_at = ? WHERE id = ?`,
+    [new Date(Date.now() - 1000).toISOString(), s.id]);
+  // They press submit a moment late, still looking at round 1.
+  await assert.rejects(
+    () => g.allocate({ sessionId: s.id, userId: ids[0]!, allocation: { savings: 0, market: 100, cash: 0 }, forRound: 1 }),
+    (e: any) => e instanceof g.GameError && e.code === "CLOSED");
+  // Round 2 must NOT have quietly received the answer they meant for round 1.
+  const leaked = await q<any>(`SELECT * FROM game_actions WHERE session_id = ? AND round_no = 2`, [s.id]);
+  assert.equal(leaked.length, 0, "their round-1 answer must not become their round-2 answer");
+});
+
 test("changing your mind before the buzzer replaces, not duplicates", async () => {
   const { classId, ids } = await freshClass(1);
   const s = await g.createGame({ classId, roundCount: 1, outcomes: [1000] });

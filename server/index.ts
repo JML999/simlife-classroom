@@ -1070,6 +1070,7 @@ app.post("/api/class/game/allocate", requireAuth, async (req, res) => {
       allocation: {
         savings: Number(req.body?.savings), market: Number(req.body?.market), cash: Number(req.body?.cash),
       },
+      forRound: req.body?.round != null ? Number(req.body.round) : undefined,
     });
     res.json(await gameStudentView(user.class_id, user.id));
   } catch (err) { if (!gameFail(err, res)) throw err; }

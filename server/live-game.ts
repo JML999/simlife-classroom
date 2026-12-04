@@ -120,7 +120,11 @@ async function rosterOf(classId: string): Promise<{ id: string; name: string }[]
 // Allocating
 // ---------------------------------------------------------------------------
 
-export async function allocate(opts: { sessionId: string; userId: string; allocation: Allocation }): Promise<void> {
+export async function allocate(opts: {
+  sessionId: string; userId: string; allocation: Allocation;
+  /** The round the student believes they are answering. */
+  forRound?: number;
+}): Promise<void> {
   const session = await getGame(opts.sessionId);
   if (!session || session.status !== "running") fail("NOT_FOUND", "No game is running.");
   const err = allocationError(opts.allocation);
@@ -130,6 +134,13 @@ export async function allocate(opts: { sessionId: string; userId: string; alloca
   const fresh = (await getGame(opts.sessionId))!;
   if (fresh.status !== "running") fail("CLOSED", "The game has ended.");
   if (fresh.roundEndsAt && Date.parse(fresh.roundEndsAt) <= Date.now()) fail("CLOSED", "That round has closed.");
+  // A submission that arrives a moment after the buzzer must NOT be applied to
+  // the round that just opened. Settling above may have advanced the round, and
+  // without this the student's answer for round N silently becomes their answer
+  // for round N+1 -- chosen before they ever saw round N's result.
+  if (opts.forRound != null && opts.forRound !== fresh.currentRound) {
+    fail("CLOSED", "That round closed before your answer arrived. Your beans sat in cash for it.");
+  }
 
   const opening = await balanceFor(fresh, opts.userId);
   const a = opts.allocation;
