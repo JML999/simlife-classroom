@@ -139,3 +139,96 @@ test("finnhub adapter parses live quotes and handles gaps", async () => {
     (e: any) => e.code === "UNAVAILABLE",
   );
 });
+
+// --- cache behaviour under failure -----------------------------------------
+// These guard the three ways the old cache made the site slower the more the
+// provider struggled: no negative caching, no request coalescing, and a hard
+// failure where a stale price would have done.
+
+import { CachedQuotes, QuoteError, quoteMany } from "./quotes.js";
+
+function stubProvider(behaviour: (t: string, n: number) => any) {
+  const calls: string[] = [];
+  return {
+    calls,
+    provider: {
+      name: "stub",
+      async search() { return []; },
+      async getQuote(t: string) {
+        calls.push(t);
+        return behaviour(t, calls.filter((c) => c === t).length);
+      },
+    } as any,
+  };
+}
+const priced = (ticker: string, priceCents: number) => ({
+  ticker, priceCents, asOf: new Date().toISOString(), source: "stub", delayed: true,
+});
+
+test("a failing ticker is not re-fetched on every request", async () => {
+  const s = stubProvider(() => { throw new QuoteError("NOT_FOUND", "no such symbol"); });
+  const c = new CachedQuotes(s.provider);
+  for (let i = 0; i < 5; i++) await assert.rejects(() => c.getQuote("ZZZZ"));
+  assert.equal(s.calls.length, 1, "five requests, one provider call");
+});
+
+test("a transient outage is retried sooner than a bad symbol", async () => {
+  const bad = new CachedQuotes(stubProvider(() => { throw new QuoteError("NOT_FOUND", "x"); }).provider);
+  const out = new CachedQuotes(stubProvider(() => { throw new QuoteError("UNAVAILABLE", "x"); }).provider);
+  await assert.rejects(() => bad.getQuote("AAA"));
+  await assert.rejects(() => out.getQuote("AAA"));
+  // Not a timing test: just that the two cases are given different lifetimes.
+  const lifetime = (c: any) => c.failures.get("AAA").expires - Date.now();
+  assert.ok(lifetime(out) < lifetime(bad), "UNAVAILABLE must expire before NOT_FOUND");
+});
+
+test("concurrent misses for one ticker share a single provider call", async () => {
+  const s = stubProvider(async (t) => {
+    await new Promise((r) => setTimeout(r, 20));
+    return priced(t, 1234);
+  });
+  const c = new CachedQuotes(s.provider);
+  const all = await Promise.all(Array.from({ length: 8 }, () => c.getQuote("AAPL")));
+  assert.equal(s.calls.length, 1, "eight callers, one fetch");
+  assert.ok(all.every((r) => r.quote.priceCents === 1234));
+});
+
+test("a stale price is served when the provider fails, rather than nothing", async () => {
+  let fail = false;
+  const s = stubProvider((t) => { if (fail) throw new QuoteError("UNAVAILABLE", "down"); return priced(t, 500); });
+  const c = new CachedQuotes(s.provider, 0); // expires immediately
+  assert.equal((await c.getQuote("AAPL")).quote.priceCents, 500);
+  fail = true;
+  const r = await c.getQuote("AAPL");
+  assert.equal(r.quote.priceCents, 500, "falls back to the last good price");
+  assert.equal(r.cached, true);
+});
+
+test("a recovered ticker stops being treated as failed", async () => {
+  let fail = true;
+  const s = stubProvider((t) => { if (fail) throw new QuoteError("UNAVAILABLE", "down"); return priced(t, 777); });
+  const c = new CachedQuotes(s.provider);
+  await assert.rejects(() => c.getQuote("AAPL"));
+  fail = false;
+  c.clear();
+  assert.equal((await c.getQuote("AAPL")).quote.priceCents, 777);
+});
+
+test("quoteMany bounds concurrency and survives unknown tickers", async () => {
+  let live = 0, peak = 0;
+  const s = stubProvider(async (t) => {
+    live++; peak = Math.max(peak, live);
+    await new Promise((r) => setTimeout(r, 10));
+    live--;
+    if (t === "BAD") throw new QuoteError("NOT_FOUND", "x");
+    return priced(t, 100);
+  });
+  const c = new CachedQuotes(s.provider);
+  const tickers = ["A", "B", "C", "D", "E", "F", "G", "BAD", "A"];
+  const prices = await quoteMany(c, tickers, 3);
+  assert.ok(peak <= 3, `peak concurrency ${peak} exceeded the limit`);
+  assert.equal(prices.get("BAD"), undefined, "an unknown ticker is absent, not a rejection");
+  assert.equal(prices.get("A"), 100);
+  assert.equal(prices.size, 7, "eight distinct tickers, one of them unknown");
+  assert.equal(s.calls.length, 8, "the duplicate A is not fetched twice");
+});

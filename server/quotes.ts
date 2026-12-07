@@ -51,6 +51,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
+ * Eight seconds was long enough that one unquotable ticker could stall a whole
+ * page. Failures are cached now, so a short timeout costs at most one slow
+ * request per ticker per couple of minutes instead of one per page view.
+ */
+export const QUOTE_TIMEOUT_MS = 3_000;
+
+/**
  * Full search directory (S&P 500 + major ETFs, built by
  * scripts/build-ticker-directory.mjs). Loaded once, server-side only —
  * never shipped to the browser. Falls back to the classroom list if the
@@ -167,7 +174,7 @@ export class StooqQuoteProvider implements QuoteProvider {
     try {
       const resp = await fetch(
         `https://stooq.com/q/l/?s=${t.toLowerCase()}.us&f=sd2t2ohlcv&h&e=csv`,
-        { signal: AbortSignal.timeout(8000) },
+        { signal: AbortSignal.timeout(QUOTE_TIMEOUT_MS) },
       );
       if (!resp.ok) throw new Error(`http ${resp.status}`);
       text = await resp.text();
@@ -224,7 +231,7 @@ export class FinnhubQuoteProvider implements QuoteProvider {
     try {
       const resp = await fetch(
         `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(t)}&token=${encodeURIComponent(this.key)}`,
-        { signal: AbortSignal.timeout(8000) },
+        { signal: AbortSignal.timeout(QUOTE_TIMEOUT_MS) },
       );
       if (!resp.ok) throw new Error(`http ${resp.status}`);
       body = await resp.json();
@@ -247,22 +254,88 @@ export class FinnhubQuoteProvider implements QuoteProvider {
     };
   }
 }
-/** Server-side TTL cache in front of any provider. */
+/**
+ * Server-side TTL cache in front of any provider.
+ *
+ * Three things beyond a plain TTL map, each fixing a way the old cache made
+ * the site slower the more it failed:
+ *
+ * - **Failures are cached too**, briefly. A delisted or misspelled ticker used
+ *   to cost a full provider timeout on every single request that touched it,
+ *   forever, because only successes were ever stored.
+ * - **Concurrent misses share one fetch.** A teacher roster asks for every
+ *   unique ticker at once; without this, twenty students holding AAPL meant
+ *   twenty identical calls racing each other into the rate limit.
+ * - **A stale quote beats no quote.** If the provider fails but we hold an
+ *   expired price, we serve it rather than falling back to cost basis — the
+ *   caller can tell from `asOf` how old it is.
+ */
 export class CachedQuotes {
   private cache = new Map<string, { quote: Quote; expires: number }>();
-  constructor(private inner: QuoteProvider, private ttlMs = 60_000) {}
+  private failures = new Map<string, { err: unknown; expires: number }>();
+  private inflight = new Map<string, Promise<Quote>>();
+  constructor(
+    private inner: QuoteProvider,
+    private ttlMs = 60_000,
+    private failTtlMs = 120_000,
+  ) {}
   get providerName(): string { return this.inner.name; }
   get provider(): QuoteProvider { return this.inner; }
   async search(q: string): Promise<SecurityInfo[]> { return this.inner.search(q); }
   async getQuote(ticker: string): Promise<{ quote: Quote; cached: boolean }> {
     const t = normalizeTicker(ticker);
+    const now = Date.now();
+
     const hit = this.cache.get(t);
-    if (hit && hit.expires > Date.now()) return { quote: hit.quote, cached: true };
-    const quote = await this.inner.getQuote(t);
-    this.cache.set(t, { quote, expires: Date.now() + this.ttlMs });
-    return { quote, cached: false };
+    if (hit && hit.expires > now) return { quote: hit.quote, cached: true };
+
+    // A ticker that just failed fails again immediately instead of paying the
+    // provider timeout a second time.
+    const bad = this.failures.get(t);
+    if (bad && bad.expires > now) throw bad.err;
+
+    let pending = this.inflight.get(t);
+    if (!pending) {
+      pending = this.inner.getQuote(t).finally(() => { this.inflight.delete(t); });
+      this.inflight.set(t, pending);
+    }
+
+    try {
+      const quote = await pending;
+      this.cache.set(t, { quote, expires: Date.now() + this.ttlMs });
+      this.failures.delete(t);
+      return { quote, cached: false };
+    } catch (err) {
+      // NOT_FOUND is a property of the symbol and worth remembering; an
+      // UNAVAILABLE blip is the provider's, so forget it sooner.
+      const transient = err instanceof QuoteError && err.code === "UNAVAILABLE";
+      this.failures.set(t, { err, expires: Date.now() + (transient ? 15_000 : this.failTtlMs) });
+      if (hit) return { quote: hit.quote, cached: true }; // stale beats nothing
+      throw err;
+    }
   }
-  clear(): void { this.cache.clear(); }
+  clear(): void { this.cache.clear(); this.failures.clear(); this.inflight.clear(); }
+}
+
+/**
+ * Resolve many tickers with a bounded number of concurrent provider calls.
+ * The teacher roster used to fire one call per unique ticker simultaneously,
+ * which is the fastest way to trip a 60-calls-per-minute rate limit.
+ * Unknown tickers come back as null rather than rejecting the whole batch.
+ */
+export async function quoteMany(
+  provider: CachedQuotes, tickers: string[], limit = 5,
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const queue = [...new Set(tickers.map((t) => normalizeTicker(t)))];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    for (let i = next++; i < queue.length; i = next++) {
+      const t = queue[i]!;
+      try { out.set(t, (await provider.getQuote(t)).quote.priceCents); } catch { /* basis */ }
+    }
+  }));
+  return out;
 }
 
 export function makeQuoteProvider(): CachedQuotes {

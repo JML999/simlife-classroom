@@ -61,10 +61,14 @@ export async function ensureEducationBills(userId?: string, now = new Date()) {
     await issueInstallments(t, row, now);
   });
 }
-export async function educationState(userId: string, now = new Date()) {
-  await ensureEducationBills(userId, now);
-  const decision = await one<any>(`SELECT * FROM education_decisions WHERE user_id = ?`, [userId]);
-  const user = await one<any>(`SELECT name,job_title,job_pay_cents,rent_cents,car_payment_cents,class_id FROM users WHERE id = ?`, [userId]);
+export async function educationState(userId: string, now = new Date(), opts: { issue?: boolean } = {}) {
+  // `issue: false` skips the per-user installment sweep for callers that have
+  // already run the school-day sweep (see refreshStatements in index.ts).
+  if (opts.issue !== false) await ensureEducationBills(userId, now);
+  const [decision, user] = await Promise.all([
+    one<any>(`SELECT * FROM education_decisions WHERE user_id = ?`, [userId]),
+    one<any>(`SELECT name,job_title,job_pay_cents,rent_cents,car_payment_cents,class_id FROM users WHERE id = ?`, [userId]),
+  ]);
   const paid = decision ? await one<any>(`SELECT COALESCE(SUM(b.paid_cents),0) AS cents FROM education_installments i JOIN bills b ON b.id=i.bill_id WHERE i.decision_id=?`, [decision.id]) : null;
   const other = await q<any>(`SELECT b.title,b.amount_cents,b.paid_cents,b.due_at FROM bills b
     WHERE b.user_id=? AND b.paid_at IS NULL AND NOT EXISTS (SELECT 1 FROM education_installments i WHERE i.bill_id=b.id)`, [userId]);

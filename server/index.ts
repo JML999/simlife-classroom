@@ -43,7 +43,7 @@ import { deletionStatus, deleteEmptyStudent, StudentAdminError } from "./student
 import {
   importRosterProfiles, onboardingStatus, claimRosterProfile, listRosterProfiles, approveRosterProfile, assignRosterProfile, applyRosterProfile, OnboardingError,
 } from "./onboarding.js";
-import { loadDirectory, makeQuoteProvider, normalizeTicker, QuoteError } from "./quotes.js";
+import { loadDirectory, makeQuoteProvider, normalizeTicker, quoteMany, QuoteError } from "./quotes.js";
 import { ensureDemoUsers, DEMO_IDS } from "./seed.js";
 import { createBillDraft, listBillDrafts, sendBillDraft, updateBillDraft } from "./bill-drafts.js";
 import {
@@ -86,18 +86,44 @@ const quotes = makeQuoteProvider();
 
 type AuthUser = { id: string; email: string | null; name: string; role: string; class_id: string | null; job_title: string | null; job_pay_cents: number | null; car_payment_cents: number | null };
 
+/**
+ * Heartbeat throttle. The roster's "last active" column is read by a human at
+ * minute resolution, so writing it on every authenticated request bought
+ * nothing and cost plenty: a write on every call, and — because a page's
+ * parallel requests all touch the SAME user row — a row lock that made those
+ * requests queue behind each other instead of running concurrently.
+ */
+const HEARTBEAT_MS = 60_000;
+const lastSeen = new Map<string, number>();
+function touchSeen(userId: string): void {
+  const now = Date.now();
+  const prev = lastSeen.get(userId) ?? 0;
+  if (now - prev < HEARTBEAT_MS) return;
+  lastSeen.set(userId, now);
+  // Deliberately not awaited: nothing in the response depends on it, and a
+  // failure here must never fail the request.
+  void run(`UPDATE users SET last_active_at = ? WHERE id = ?`, [nowIso(), userId]).catch(() => {});
+}
+
 async function sessionActor(req: express.Request): Promise<AuthUser | null> {
-  const s = readSession(req);
-  if (!s) return null;
-  const user = await one<AuthUser>(
-    `SELECT id, email, name, role, class_id, job_title, job_pay_cents, car_payment_cents FROM users WHERE id = ?`, [s.userId],
-  );
-  if (!user) return null;
-  // Heartbeat: every authenticated request marks the account seen.
-  // Powers the teacher roster's "last active" column.
-  await run(`UPDATE users SET last_active_at = ? WHERE id = ?`, [nowIso(), user.id]).catch(() => {});
-  // Role is authoritative from the DB (set server-side at login).
-  return user;
+  // Memoised for the life of the request. Several handlers resolve the actor
+  // more than once (/api/me did it twice, plus once inside currentUser), and
+  // each call was a fresh SELECT for an answer that cannot change mid-request.
+  const memo = (req as any).__actor as Promise<AuthUser | null> | undefined;
+  if (memo) return memo;
+  const p = (async () => {
+    const s = readSession(req);
+    if (!s) return null;
+    const user = await one<AuthUser>(
+      `SELECT id, email, name, role, class_id, job_title, job_pay_cents, car_payment_cents FROM users WHERE id = ?`, [s.userId],
+    );
+    if (!user) return null;
+    touchSeen(user.id);
+    // Role is authoritative from the DB (set server-side at login).
+    return user;
+  })();
+  (req as any).__actor = p;
+  return p;
 }
 
 async function linkedStudent(teacherId: string): Promise<AuthUser | undefined> {
@@ -115,7 +141,7 @@ async function currentUser(req: express.Request): Promise<AuthUser | null> {
   if (!actor || !s?.viewStudentId || actor.role !== "teacher") return actor;
   const student = await linkedStudent(actor.id);
   if (!student || student.id !== s.viewStudentId) return actor;
-  await run(`UPDATE users SET last_active_at = ? WHERE id = ?`, [nowIso(), student.id]).catch(() => {});
+  touchSeen(student.id);
   return student;
 }
 
@@ -347,9 +373,11 @@ async function portfolioFor(userId: string) {
   let invested = 0;
   let value = cashCents;
   const enriched = [];
+  // One bounded batch, not one awaited call per holding: a portfolio of eight
+  // positions used to cost eight serial provider round trips.
+  const prices = await quoteMany(quotes, holdings.map((h) => h.ticker));
   for (const h of holdings) {
-    let price: number | null = null;
-    try { price = (await quotes.getQuote(h.ticker)).quote.priceCents; } catch { price = null; }
+    const price = prices.get(normalizeTicker(h.ticker)) ?? null;
     const market = price == null ? h.costBasisCents : Math.round((h.qtyMicro * price) / MICRO);
     invested += h.costBasisCents;
     value += market;
@@ -468,8 +496,9 @@ app.get("/api/teacher/roster", requireCurrentTeacher, async (req, res) => {
   for(const row of legs)histories.set(row.account_id,[...(histories.get(row.account_id)??[]),row]);
   const projected=new Map([...histories].map(([id,rows])=>[id,projectTradeHistory(rows)]));
   const tickers=[...new Set([...projected.values()].flatMap(p=>[...p.positions].filter(([,h])=>h.qty>0).map(([ticker])=>ticker)))];
-  const prices=new Map<string,number>();
-  await Promise.all(tickers.map(async ticker=>{try{prices.set(ticker,(await quotes.getQuote(ticker)).quote.priceCents);}catch{/* unknown -> basis */}}));
+  // Bounded concurrency: firing every unique ticker at once is how a class
+  // switch used to trip Finnhub's per-minute limit and fail the whole batch.
+  const prices=await quoteMany(quotes,tickers);
   const byAccount=new Map<string,{invested:number;market:number}>();
   const tradeCounts=new Map([...histories].map(([id,rows])=>[id,rows.length]));
   const fundingByAccount=new Map(fundingRows.map(r=>[r.account_id,Number(r.net_funding)]));
@@ -604,19 +633,37 @@ app.get("/api/teacher/audit", requireCurrentTeacher, async (req, res) => {
 });
 
 app.get("/api/teacher/student", requireCurrentTeacher, async (req, res) => {
+  // Guarantees today's bills exist (in-memory no-op after the first call of
+  // the school day), which is what lets the reads below skip per-student
+  // issuance entirely.
+  await refreshStatements();
   const studentId = String(req.query["studentId"] || "");
   const student = await one(`SELECT id, name, email, class_id, created_at, last_active_at, job_title, job_pay_cents, car_payment_cents, rent_cents, job_updated_at FROM users WHERE id = ? AND role = 'student'`, [studentId]);
   if (!student) { res.status(404).json({ error: "Student not found." }); return; }
-  const counts = await q<{ kind: string; n: number }>(
+  const countsP = q<{ kind: string; n: number }>(
     `SELECT l.kind AS kind, COUNT(*) AS n FROM ledger l
      JOIN accounts ac ON ac.id = l.account_id WHERE ac.user_id = ? GROUP BY l.kind`, [studentId],
   );
-  const totals = await one<{ added: number; removed: number }>(
+  const totalsP = one<{ added: number; removed: number }>(
     `SELECT COALESCE(SUM(CASE WHEN l.amount_cents > 0 AND l.kind IN ('cash_adjust','cash_reversal') THEN l.amount_cents ELSE 0 END), 0) AS added,
             COALESCE(SUM(CASE WHEN l.amount_cents < 0 AND l.kind IN ('cash_adjust','cash_reversal') THEN -l.amount_cents ELSE 0 END), 0) AS removed
      FROM ledger l JOIN accounts ac ON ac.id = l.account_id WHERE ac.user_id = ?`, [studentId],
   );
-  res.json({ student, counts, totals, portfolio: await portfolioFor(studentId), history: await historyFor(studentId), invariant: await checkInvariant(studentId), bank: await bankSummaryFor(studentId), bankInvariant: await checkBankInvariant(studentId), deletion: await deletionStatus(studentId), modules: await studentModuleDetail(studentId) });
+  // These seven are independent reads. Awaiting them inside one object
+  // literal ran them strictly in sequence — ~60 serial round trips before the
+  // teacher saw anything. They fan out now; the slowest one sets the pace.
+  const [counts, totals, portfolio, history, invariant, bank, bankInvariant, deletion, modules] = await Promise.all([
+    countsP,
+    totalsP,
+    portfolioFor(studentId),
+    historyFor(studentId),
+    checkInvariant(studentId),
+    bankSummaryFor(studentId, { issue: false }),
+    checkBankInvariant(studentId),
+    deletionStatus(studentId),
+    studentModuleDetail(studentId),
+  ]);
+  res.json({ student, counts, totals, portfolio, history, invariant, bank, bankInvariant, deletion, modules });
 });
 
 // Roster feed for the main dashboard: started / submitted counts per student.
@@ -1408,8 +1455,9 @@ async function batchStudents(classId: string, studentIds: unknown): Promise<{ id
 }
 
 app.get("/api/teacher/bank", requireCurrentTeacher, async (req, res) => {
-  await ensureEducationBills();
-  await ensureMonthlyBills();
+  // Was: two unconditional whole-school sweeps before a single row was read.
+  // Now a no-op unless the school day has turned over since the last sweep.
+  await refreshStatements();
   const classId = String(req.query["classId"] || "");
   const where = classId ? "AND u.class_id = ?" : "";
   const params = classId ? [classId] : [];
@@ -1671,6 +1719,22 @@ process.on("unhandledRejection", (err) => {
   console.error("[simlife] unhandled rejection (server stays up):", err);
 });
 
+/**
+ * The whole-school billing sweep. Issuance depends on the school-calendar
+ * date, not on who happens to load a page, so this runs at boot, on a 60s
+ * tick, and on the reads that used to sweep inline — where it is now an
+ * in-memory date comparison on every call but the first of each school day.
+ *
+ * Calling it from a request is what keeps the teacher's Banking tab timely
+ * without paying for it: before this, that one endpoint swept EVERY student
+ * in EVERY class on every load (~480 serial round trips with 40 students,
+ * all of it re-confirming bills that were already current).
+ */
+const refreshStatements = dailyStatementRefresh(async now => {
+  await ensureEducationBills(undefined, now);
+  await ensureMonthlyBills(undefined, now);
+});
+
 async function boot() {  validateProductionEnv();
   await initSchema();
   await ensureColumn("users", "last_active_at", "TEXT");
@@ -1700,10 +1764,6 @@ async function boot() {  validateProductionEnv();
   await ensureBankingPractice();
   await ensurePresentationAssignment();
   await ensureGrossGainRound();
-  const refreshStatements = dailyStatementRefresh(async now => {
-    await ensureEducationBills(undefined, now);
-    await ensureMonthlyBills(undefined, now);
-  });
   await refreshStatements();
   // Ticks check the date in memory; only a new school day reaches the DB.
   const educationTimer = setInterval(() => { void refreshStatements().catch(err => console.error("[monthly statements]", err instanceof Error ? err.message : "Statement refresh failed")); }, 60_000);

@@ -704,28 +704,45 @@ export async function accrueSavingsForUser(userId: string, now = new Date()): Pr
   });
 }
 
-export async function bankSummaryFor(userId: string): Promise<{
+export async function bankSummaryFor(userId: string, opts: { issue?: boolean } = {}): Promise<{
   checkingCents: number; savingsCents: number; bills: Bill[]; recent: JournalEntry[]; education: any; monthlyBilling: any;
   garnishments: { id: string; title: string; amountCents: number; paidCents: number; remainingCents: number }[];
   savingsInterest: { apyBps: number; apy: number; label: string; asOf: string; earnedCents: number; projection: { years: number; balanceCents: number; interestCents: number }[] };
 }> {
   const { one, q } = await import("./db.js");
   const monthlyBills = await import("./monthly-bills.js");
-  await monthlyBills.ensureMonthlyBills(userId);
+  const education0 = await import("./education.js");
+
+  // Phase 1 — issuance and accrual. Order matters here: these can write, and
+  // the reads below must see their results. `issue: false` is for callers that
+  // have already guaranteed a sweep this school day (the teacher's student
+  // profile), so a teacher opening twenty profiles does not re-run per-student
+  // issuance twenty times to confirm there is nothing to issue.
+  if (opts.issue !== false) {
+    await monthlyBills.ensureMonthlyBills(userId);
+  }
   const monthlyBilling = await monthlyBills.monthlyBillingSummary(userId);
-  const education = await (await import("./education.js")).educationState(userId);
-  await accrueSavingsForUser(userId);
+  const education = await education0.educationState(userId, undefined, { issue: opts.issue !== false });
+  if (opts.issue !== false) {
+    await accrueSavingsForUser(userId);
+  }
+
   const rate = savingsRate();
   const emptyInterest = { ...rate, earnedCents: 0, projection: [1, 5, 10].map((years) => ({ years, balanceCents: 0, interestCents: 0 })) };
-  const acct = await one<{ id: string; checking_cents: number; savings_cents: number }>(
-    `SELECT id, checking_cents, savings_cents FROM bank_accounts WHERE user_id = ?`, [userId],
-  );
-  const claims = await q<{ id: string; title: string; amount_cents: number; paid_cents: number }>(`SELECT * FROM wage_claims WHERE user_id = ? ORDER BY created_at, id`, [userId]);
+
+  // Phase 2 — independent reads. These were six sequential round trips for
+  // data that has no ordering relationship at all.
+  const [acct, claims, byUser, disputes] = await Promise.all([
+    one<{ id: string; checking_cents: number; savings_cents: number }>(
+      `SELECT id, checking_cents, savings_cents FROM bank_accounts WHERE user_id = ?`, [userId],
+    ),
+    q<{ id: string; title: string; amount_cents: number; paid_cents: number }>(`SELECT * FROM wage_claims WHERE user_id = ? ORDER BY created_at, id`, [userId]),
+    q<Bill>(`SELECT * FROM bills WHERE user_id = ? ORDER BY CASE WHEN paid_at IS NULL THEN 0 ELSE 1 END, due_at ASC`, [userId]),
+    q<BillDispute>(
+      `SELECT d.* FROM bill_disputes d JOIN bills b ON b.id = d.bill_id WHERE b.user_id = ? ORDER BY d.created_at DESC`, [userId],
+    ),
+  ]);
   const garnishments = claims.map(c => ({ id: c.id, title: c.title, amountCents: Number(c.amount_cents), paidCents: Number(c.paid_cents), remainingCents: Number(c.amount_cents) - Number(c.paid_cents) }));
-  const byUser = await q<Bill>(`SELECT * FROM bills WHERE user_id = ? ORDER BY CASE WHEN paid_at IS NULL THEN 0 ELSE 1 END, due_at ASC`, [userId]);
-  const disputes = await q<BillDispute>(
-    `SELECT d.* FROM bill_disputes d JOIN bills b ON b.id = d.bill_id WHERE b.user_id = ? ORDER BY d.created_at DESC`, [userId],
-  );
   const disputesByBill = new Map<string, BillDispute[]>();
   for (const d of disputes) disputesByBill.set(d.bill_id, [...(disputesByBill.get(d.bill_id) || []), d]);
   const now = new Date();
@@ -737,10 +754,12 @@ export async function bankSummaryFor(userId: string): Promise<{
     status: billStatus(b, now), total_due_cents: billTotal(b, now),
     remaining_cents: billRemaining(b, now), disputes: disputesByBill.get(b.id) || [],
   }));
-  const recent = acct ? await q<JournalEntry>(`SELECT * FROM bank_journal WHERE bank_account_id = ? ORDER BY created_at DESC LIMIT 50`, [acct.id]) : [];
-  const earned = acct ? await one<{ cents: number }>(
-    `SELECT COALESCE(SUM(savings_leg), 0) AS cents FROM bank_journal WHERE bank_account_id = ? AND kind = 'savings_interest'`, [acct.id],
-  ) : undefined;
+  const [recent, earned] = acct ? await Promise.all([
+    q<JournalEntry>(`SELECT * FROM bank_journal WHERE bank_account_id = ? ORDER BY created_at DESC LIMIT 50`, [acct.id]),
+    one<{ cents: number }>(
+      `SELECT COALESCE(SUM(savings_leg), 0) AS cents FROM bank_journal WHERE bank_account_id = ? AND kind = 'savings_interest'`, [acct.id],
+    ),
+  ]) : [[] as JournalEntry[], undefined as { cents: number } | undefined];
   const savings = Number(acct?.savings_cents || 0);
   const projection = [1, 5, 10].map((years) => {
     const balanceCents = Math.round(savings * Math.pow(1 + rate.apy, years));
