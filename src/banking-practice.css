@@ -33,3 +33,22 @@
 .deposit-slip-identity>div { display:grid;gap:8px; }
 .deposit-slip-identity span { font-size:13px;color:#6c6e61; }
 .practice-definitions .field+.field { margin-top:24px; }
+
+.statement-heading {display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:start;border-bottom:2px solid #585a3a;padding-bottom:20px;}
+.statement-heading p {margin:0;}
+.statement-heading>div:last-child {display:grid;gap:8px;}
+.statement-heading>div:last-child strong {font-size:32px;color:#425233;}
+.statement-heading>div:last-child span {font-size:14px;}
+.statement-summary {display:flex;flex-wrap:wrap;gap:24px 48px;margin:24px 0;}
+.statement-summary dt {font-size:14px;color:#666957;margin-bottom:6px;}
+.statement-summary dd {font-size:22px;font-weight:700;margin:0;}
+.statement-table-scroll {overflow-x:auto;max-width:100%;}
+.statement-reference table {border-collapse:collapse;width:100%;min-width:620px;text-align:left;font-size:15px;}
+.statement-reference caption {text-align:left;padding:0 0 12px;font-weight:600;}
+.statement-reference th,.statement-reference td {padding:16px 12px;border-bottom:1px solid #d5d8c9;}
+.statement-reference thead {background:#eff2e6;}
+.statement-reference tbody th {font-weight:400;}
+.statement-reference td:nth-last-child(-n+3) {white-space:nowrap;font-variant-numeric:tabular-nums;}
+.statement-equation {background:#eff2e6;padding:18px;border-radius:8px;}
+.statement-reference tbody th {font:inherit;text-transform:none;letter-spacing:normal;}
+.statement-reference thead th {font-size:12px;}
