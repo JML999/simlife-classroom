@@ -4,6 +4,7 @@ import { ensurePresentationAssignment, presentationState, configurePresentation,
 import {
   createGame, allocate as allocateGame, advance as advanceGame, reopenRound, endGame,
   studentView as gameStudentView, teacherView as gameTeacherView, liveGameFor, getGame, GameError,
+  ensureGameColumns,
 } from "./live-game.js";
 import { PRESENTATION_POST_ID } from "../shared/presentation-investing.js";
 import { ensureGrossGainRound, grossGainsFor } from "./gross-gains.js";
@@ -1755,6 +1756,7 @@ async function boot() {  validateProductionEnv();
   await ensureColumn("bills", "document_body", "TEXT");
   await ensureColumn("bill_disputes", "resolved_by", "TEXT");
   await ensureColumn("bill_disputes", "resolve_key", "TEXT");
+  await ensureGameColumns();
   await ensureCollegeAssignment();
   await ensureCollegeCostsAssignment();
   await ensureEducationAssignment();

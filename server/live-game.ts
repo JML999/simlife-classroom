@@ -14,11 +14,29 @@
  *   Dropping someone for being slow punishes a Chromebook, not a decision.
  * - This game never touches real SimLife balances.
  */
-import { q, one, run, withTx, newId, nowIso, type Tx } from "./db.js";
+import { q, one, run, withTx, ensureColumn, newId, nowIso, type Tx } from "./db.js";
 import {
   DEFAULT_OUTCOMES, DEFAULT_EXPENSES, DEFAULT_ROUNDS, DEFAULT_SECONDS_PER_ROUND, DEFAULT_STARTING_CENTS,
   ALL_CASH, allocationError, resolveRound, payExpense, type Allocation, type Expense,
 } from "../shared/live-game.js";
+
+/**
+ * Columns added to tables that already existed before expenses shipped.
+ *
+ * `CREATE TABLE IF NOT EXISTS` is a no-op against a table that is already
+ * there, so putting these in the schema body only works for a database built
+ * from scratch. Any database that had already run a game — which is every
+ * real one — needs the ALTER. Without it createGame fails on INSERT and every
+ * round resolution throws "no such column: expense_cents".
+ *
+ * Called from boot() alongside the other column migrations, and covered by a
+ * test that builds the pre-expenses tables and upgrades them.
+ */
+export async function ensureGameColumns(): Promise<void> {
+  await ensureColumn("game_sessions", "expenses", "TEXT NOT NULL DEFAULT '[]'");
+  await ensureColumn("game_actions", "expense_cents", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("game_actions", "expense_detail", "TEXT");
+}
 
 export class GameError extends Error {
   code: "NOT_FOUND" | "INVALID_INPUT" | "CLOSED" | "ALREADY_RUNNING";

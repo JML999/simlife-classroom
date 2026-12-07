@@ -19,6 +19,43 @@ import {
 } from "../shared/live-game";
 
 const POLL_MS = 2000;
+/** No game running: check occasionally instead of twice a second. */
+const IDLE_POLL_MS = 15_000;
+
+/**
+ * Poll while this pane is actually being looked at.
+ *
+ * Three reasons a 2s interval was costing more than it should: the pane is
+ * now kept mounted when you switch tabs (see Keep), a backgrounded browser
+ * tab kept asking, and a class with no game running polled just as hard as
+ * one mid-round. Overlap is prevented too — a slow answer no longer has a
+ * second request stacked behind it.
+ */
+function useVisiblePoll(load: () => Promise<unknown>, visible: boolean, active: boolean) {
+  useEffect(() => {
+    if (!visible) return;
+    let stopped = false;
+    let timer = 0;
+    let running = false;
+    const period = () => (active ? POLL_MS : IDLE_POLL_MS);
+    const cycle = async () => {
+      if (stopped || running || document.hidden) { schedule(); return; }
+      running = true;
+      try { await load(); } finally { running = false; schedule(); }
+    };
+    const schedule = () => { if (!stopped) timer = window.setTimeout(cycle, period()); };
+    void cycle();
+    // A tab brought back to the front should show current data at once
+    // rather than after the remainder of its interval.
+    const onShow = () => { if (!document.hidden) { window.clearTimeout(timer); void cycle(); } };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [load, visible, active]);
+}
 
 /** Counts down locally between polls; re-syncs whenever the server answers. */
 function useCountdown(serverSeconds: number | undefined, tick: number) {
@@ -75,7 +112,7 @@ function BillNotice({ bill }: { bill: any }) {
   );
 }
 
-export function BeanMarket({ onBack }: { onBack?: () => void }) {
+export function BeanMarket({ onBack, visible = true }: { onBack?: () => void; visible?: boolean }) {
   const [state, setState] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -107,9 +144,8 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
       }
     } catch (e: any) { setErr(e.message); }
   }, []);
-  useEffect(() => { void load(); const t = window.setInterval(load, POLL_MS); return () => window.clearInterval(t); }, [load]);
-
   const game = state?.game;
+  useVisiblePoll(load, visible, game?.status === "running");
   const left = useCountdown(game?.secondsRemaining, polls);
   useEffect(() => { touched.current = false; setPots({ savings: 0, market: 0, cash: 0 }); }, [game?.round]);
 
@@ -310,7 +346,7 @@ export function BeanMarket({ onBack }: { onBack?: () => void }) {
 // Teacher / smart board
 // ---------------------------------------------------------------------------
 
-export function TeacherBeanMarket({ classId }: { classId: string }) {
+export function TeacherBeanMarket({ classId, visible = true }: { classId: string; visible?: boolean }) {
   const [state, setState] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -326,9 +362,8 @@ export function TeacherBeanMarket({ classId }: { classId: string }) {
     try { setState(await api<any>(`/api/teacher/game?classId=${classId}`, { cache: "no-store" })); setPolls((n) => n + 1); }
     catch (e: any) { setErr(e.message); }
   }, [classId]);
-  useEffect(() => { void load(); const t = window.setInterval(load, POLL_MS); return () => window.clearInterval(t); }, [load]);
-
   const game = state?.game;
+  useVisiblePoll(load, visible, game?.status === "running");
   const left = useCountdown(game?.secondsRemaining, polls);
 
   const post = async (url: string, body?: any) => {

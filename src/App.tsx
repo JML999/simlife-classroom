@@ -28,6 +28,28 @@ function Skeleton({ className = "" }: { className?: string }) {
   return <span className={`skeleton ${className}`} aria-hidden="true" />;
 }
 
+/**
+ * A tab pane that is mounted on first visit and then kept, hidden rather than
+ * torn down.
+ *
+ * Every section used to be rendered as `{section === "x" && <X/>}`, so leaving
+ * a tab destroyed it: all its loaded data was thrown away and coming back
+ * meant a blank screen and a full refetch. Switching between two tabs refetched
+ * both, every time.
+ *
+ * Nothing is mounted until it is first opened, so this costs nothing on the
+ * initial page load. The wrapper is `display: contents`, so it does not appear
+ * in the layout of the pane it holds.
+ *
+ * Panes that poll must stand down while hidden — see useVisiblePoll.
+ */
+function Keep({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const [seen, setSeen] = useState(active);
+  useEffect(() => { if (active) setSeen(true); }, [active]);
+  if (!seen) return null;
+  return <div className="keep-pane" hidden={!active}>{children}</div>;
+}
+
 function LoadingState({ label, kind = "panel" }: { label: string; kind?: "panel" | "cards" | "modules" | "table" | "detail" }) {
   return <div className={`loading-state loading-${kind}`} role="status" aria-label={label}>
     <span className="sr-only">{label}</span>
@@ -325,12 +347,12 @@ function Student({ me, refreshSession }: { me: Me; refreshSession: () => void })
       </nav>
       <main className="student-content">
       {onboarding && ["match", "matched", "pending", "ambiguous"].includes(onboarding.state) && <OnboardingCard state={onboarding} onDone={async () => { await loadOnboarding(); await refreshSession(); await load(); }} />}
-      {section === "dashboard" && <StudentBanking me={me} onChanged={load} onOpenInvesting={() => setSection("investing")} />}
-      {section === "banking" && <StudentDashboard me={me} portfolio={pf} onOpen={setSection} onChanged={load} />}
-      {section === "class" && <ClassSection onOpenInvesting={() => setSection("investing")} onCareerChanged={refreshSession} />}
-      {section === "game" && <BeanMarket />}
-      {section === "leaderboard" && <LeaderboardSection />}
-      {section === "investing" && <div className="investing-section">
+      <Keep active={section === "dashboard"}><StudentBanking me={me} onChanged={load} onOpenInvesting={() => setSection("investing")} /></Keep>
+      <Keep active={section === "banking"}><StudentDashboard me={me} portfolio={pf} onOpen={setSection} onChanged={load} /></Keep>
+      <Keep active={section === "class"}><ClassSection onOpenInvesting={() => setSection("investing")} onCareerChanged={refreshSession} /></Keep>
+      <Keep active={section === "game"}><BeanMarket visible={section === "game"} /></Keep>
+      <Keep active={section === "leaderboard"}><LeaderboardSection /></Keep>
+      <Keep active={section === "investing"}><div className="investing-section">
       <div className="page-intro">
         <div>
           <div className="eyebrow">{me.class?.name || "Personal Finance"}</div>
@@ -472,7 +494,7 @@ function Student({ me, refreshSession }: { me: Me; refreshSession: () => void })
           </tbody>
         </table></div>
       </div>
-      </div>}
+      </div></Keep>
       </main>
     </div>
   );
@@ -1489,33 +1511,19 @@ function Teacher({ me, refresh }: { me: Me; refresh: () => void }) {
     </>
   );
 
-  if (!workspaceReady) return <>{workspaceTabs}{periodBar}{err ? <div className="error" role="alert">{err}</div> : <LoadingState label="Loading period workspace" kind="table" />}{profileDrawer}</>;
+  // Only blank the workspace when there is genuinely nothing to show. Before,
+  // ANY class switch replaced the whole screen with a skeleton until every
+  // request finished; now the previous period's data stays up and the period
+  // bar's own "Updating class data…" status carries the news. The roster is
+  // cleared on a failed load, so an error still reaches the skeleton path.
+  const nothingToShow = roster.length === 0 && classes.length === 0;
+  if (!workspaceReady && nothingToShow) return <>{workspaceTabs}{periodBar}{err ? <div className="error" role="alert">{err}</div> : <LoadingState label="Loading period workspace" kind="table" />}{profileDrawer}</>;
 
-  if (tsection === "class") {
-    return (
-      <>
-        {workspaceTabs}
-        <TeacherClass classes={classes} classId={classId} periodBar={periodBar} roster={roster} moduleProgress={moduleProgress} onOpenStudent={(id) => void openProfile(id)} onDashboardChanged={load} />
-        {profileDrawer}
-      </>
-    );
-  }
-
-  if (tsection === "banking") {
-    return (
-      <>
-        {workspaceTabs}
-        {err && <div className="error" role="alert">{err}</div>}
-        {notice && <div className="notice" role="status" aria-live="polite">{notice}</div>}
-        <div className="banking-experience teacher-banking-experience"><TeacherBanking periodBar={periodBar} classId={classId} classes={classes} onChanged={load} onOpenStudent={(id) => void openProfile(id)} /></div>
-        {profileDrawer}
-      </>
-    );
-  }
-
-  return (
+  // The three workspace tabs used to be three early returns, so moving
+  // between them tore the previous one down and refetched it from scratch.
+  // Each is a Keep pane now: mounted the first time it is opened, then kept.
+  const brokeragePane = (
     <>
-      {workspaceTabs}
       <div className="page-intro">
         <div><div className="eyebrow">Teacher desk</div><h2>Brokerage classroom</h2><p>Fund accounts, monitor participation, and control when students may trade.</p></div>
         <div className="teacher-summary"><strong>{roster.length}</strong><span>students shown</span></div>
@@ -1572,7 +1580,25 @@ function Teacher({ me, refresh }: { me: Me; refresh: () => void }) {
           </tbody>
         </table></div></>}
       </div>
+    </>
+  );
 
+  return (
+    <>
+      {workspaceTabs}
+      {/* Dimmed while a class switch is in flight, so the period you just
+          left is never mistaken for the one you just picked. */}
+      <div className={`teacher-workspace${workspaceReady ? "" : " switching"}`}>
+        <Keep active={tsection === "brokerage"}>{brokeragePane}</Keep>
+        <Keep active={tsection === "banking"}>
+          {err && <div className="error" role="alert">{err}</div>}
+          {notice && <div className="notice" role="status" aria-live="polite">{notice}</div>}
+          <div className="banking-experience teacher-banking-experience"><TeacherBanking periodBar={periodBar} classId={classId} classes={classes} onChanged={load} onOpenStudent={(id) => void openProfile(id)} /></div>
+        </Keep>
+        <Keep active={tsection === "class"}>
+          <TeacherClass classes={classes} classId={classId} visible={tsection === "class"} periodBar={periodBar} roster={roster} moduleProgress={moduleProgress} onOpenStudent={(id) => void openProfile(id)} onDashboardChanged={load} />
+        </Keep>
+      </div>
       {profileDrawer}
     </>
   );
@@ -3374,9 +3400,10 @@ function TeacherClassPosts({ classes, defaultClassId, onModulesChanged }: { clas
   </details>;
 }
 
-function TeacherClass({ classes, classId, periodBar, roster, moduleProgress, onOpenStudent, onDashboardChanged }: {
+function TeacherClass({ classes, classId, periodBar, roster, moduleProgress, onOpenStudent, onDashboardChanged, visible = true }: {
   classes: any[];
   classId: string;
+  visible?: boolean;
   periodBar: React.ReactNode;
   roster: any[];
   moduleProgress: { modules: any[]; students: Record<string, { assigned: number; started: number; completed: number }> };
@@ -3507,7 +3534,7 @@ function TeacherClass({ classes, classId, periodBar, roster, moduleProgress, onO
       {/* A game belongs to one class, so it needs one chosen. Say so rather
           than rendering nothing and looking broken. */}
       {classId
-        ? <TeacherBeanMarket key={`bm-${classId}`} classId={classId} />
+        ? <TeacherBeanMarket key={`bm-${classId}`} classId={classId} visible={visible} />
         : <div className="panel"><h2>Bean Market</h2><p className="hint">Pick a class above to start or run a live game.</p></div>}
       <TeacherModuleVisibility classId={classId} refreshKey={moduleRevision} onChanged={onDashboardChanged} />
 

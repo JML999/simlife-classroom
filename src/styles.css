@@ -237,6 +237,27 @@ th.sortable:hover { color: var(--olive-dark); }
 .student-nav button.active { color: #fff; background: var(--olive); border-color: var(--olive); }
 .student-content { min-width: 0; }
 .student-content > :first-child { margin-top: 0; }
+/* Keep panes (see the Keep component): a tab that has been opened stays
+   mounted so returning to it is instant. `display: contents` keeps the
+   wrapper out of the layout, so the pane inside lays out exactly as it did
+   when it was a direct child. The [hidden] rule has to be explicit, because
+   this class would otherwise outrank the browser's own [hidden] default. */
+.keep-pane { display: contents; }
+.keep-pane[hidden] { display: none; }
+.student-content > .keep-pane > :first-child { margin-top: 0; }
+/* The teacher workspace keeps the period you were on visible while the next
+   one loads, rather than blanking to a skeleton. Dimming it is what keeps
+   that honest: the data on screen is the old period until this clears. */
+.teacher-workspace { display: contents; }
+.teacher-workspace.switching > .keep-pane:not([hidden]) {
+  display: block;
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher-workspace.switching > .keep-pane:not([hidden]) { transition: none; }
+}
 .dashboard-experience .page-intro { padding-top: 14px; }
 .dashboard-card { color: inherit; background: var(--panel-strong); border-color: var(--line); text-align: left; }
 .dashboard-card:hover:not(:disabled) { color: inherit; background: var(--olive-pale); border-color: var(--olive); transform: translateY(-2px); }
