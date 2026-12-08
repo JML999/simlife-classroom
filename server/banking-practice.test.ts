@@ -33,3 +33,26 @@ test('statement lesson shows correct totals, follows direct deposit, saves draft
  assert.deepEqual(await counts(),before);
  await db.run(`UPDATE class_posts SET status='draft',summary='Teacher statement wording' WHERE id=?`,[p.id]);await practice.ensureBankingPractice();assert.equal((await posts.getClassPost(p.id))?.status,'draft');assert.equal((await posts.getClassPost(p.id))?.summary,'Teacher statement wording');
 });
+
+test('payments/credit practice preserves ordering, supports unfinished work and revision, and never changes finances',async()=>{
+ const p=(await posts.getClassPost(shared.PRACTICES.payments_credit.id))!;
+ await db.run(`UPDATE class_posts SET status='published' WHERE id=?`,[shared.PRACTICES.bank_statement.id]);
+ await catalog.replaceHiddenClassModules('practice-class',[]);
+ assert.equal((await catalog.classModuleCatalog('practice-class')).find(m=>m.id===p.id)?.moduleNumber,5);
+ const s=shared.PAYMENT_SCENARIO;assert.equal(s.carCents+s.utilityCents,36100);assert.equal(s.availableCents-s.carCents-s.utilityCents,13900);assert.equal(s.availableCents-s.carCents-s.utilityCents-s.repairCents,3900);assert.ok(s.shoesCents>s.availableCents-s.carCents-s.utilityCents);
+ const counts=async()=>Promise.all(['ledger','bank_journal','bills','education_decisions','simulated_bank_details'].map(table=>db.one(`SELECT COUNT(*) AS n FROM ${table}`)));
+ const before=await counts();
+ await drafts.saveModuleDraft(p,'practice-a',{answers:{reserve:'$361.00'}});
+ const detail=(await progress.studentModuleDetail('practice-a')).find(m=>m.id===p.id)!;assert.equal(detail.partsDone,1);assert.equal(detail.partsTotal,6);assert.equal(detail.detail?.practice,'payments_credit');
+ await practice.submitBankingPractice({post:p,userId:'practice-a',response:{},idempotencyKey:'payments-blank'});assert.equal((await posts.latestClassPostSubmission(p.id,'practice-a')).evidence.answered,0);
+ const response={answers:Object.fromEntries(shared.PRACTICES.payments_credit.fields.map(f=>[f.id,f.answer]))};
+ await practice.submitBankingPractice({post:p,userId:'practice-a',response:{...response,correct:99},idempotencyKey:'payments-full'});const sub=await posts.latestClassPostSubmission(p.id,'practice-a');assert.equal(sub.evidence.correct,6);assert.equal(sub.evidence.bankDetails,undefined);
+ assert.equal((await practice.submitBankingPractice({post:p,userId:'practice-a',response,idempotencyKey:'payments-full'})).deduped,true);
+ await assert.rejects(practice.submitBankingPractice({post:p,userId:'practice-b',response,idempotencyKey:'payments-full'}));
+ await practice.submitBankingPractice({post:p,userId:'practice-a',response:{answers:{shoes:'No'}},idempotencyKey:'payments-partial'});assert.equal((await posts.latestClassPostSubmission(p.id,'practice-a')).evidence.correct,1);
+ assert.equal((await db.one<any>(`SELECT COUNT(*) AS n FROM class_post_submissions WHERE post_id=? AND user_id='practice-a'`,[p.id]))?.n,3);
+ assert.deepEqual(await counts(),before);
+ assert.throws(()=>practice.cleanPractice(p,{answers:{shoes:'Maybe'}}));await assert.rejects(drafts.saveModuleDraft(p,'practice-teacher',{}));await assert.rejects(drafts.saveModuleDraft({...p,classId:'other-class'},'practice-a',{}));
+ await catalog.replaceHiddenClassModules('practice-class',[catalog.classModuleKey('post',p.id)]);await assert.rejects(practice.submitBankingPractice({post:p,userId:'practice-a',response:{}}));await catalog.replaceHiddenClassModules('practice-class',[]);
+ await db.run(`UPDATE class_posts SET status='draft',summary='Teacher payment wording' WHERE id=?`,[p.id]);await practice.ensureBankingPractice();assert.equal((await posts.getClassPost(p.id))?.status,'draft');assert.equal((await posts.getClassPost(p.id))?.summary,'Teacher payment wording');
+});

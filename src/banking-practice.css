@@ -52,3 +52,23 @@
 .statement-equation {background:#eff2e6;padding:18px;border-radius:8px;}
 .statement-reference tbody th {font:inherit;text-transform:none;letter-spacing:normal;}
 .statement-reference thead th {font-size:12px;}
+.payment-available {display:flex;align-items:baseline;flex-wrap:wrap;gap:12px 24px;margin:24px 0;}
+.payment-available strong {font-size:36px;color:#425233;font-variant-numeric:tabular-nums;}
+.payment-bills {width:100%;border-collapse:collapse;margin:24px 0;text-align:left;}
+.payment-bills caption {text-align:left;font-weight:600;margin-bottom:12px;}
+.payment-bills th,.payment-bills td {padding:14px 10px;border-bottom:1px solid #d5d8c9;}
+.payment-bills tbody th {font:inherit;letter-spacing:normal;text-transform:none;}
+.payment-bills th:last-child,.payment-bills td:last-child {text-align:right;white-space:nowrap;}
+.payment-formula {padding:18px;background:#eff2e6;border-radius:8px;}
+.payment-reminders summary {font-weight:600;cursor:pointer;line-height:1.6;}
+.payment-reminders h4 {font-size:20px;margin-top:24px;}
+@media(max-width:650px){.payment-scenario .payment-bills{font-size:14px}.payment-bills th,.payment-bills td{padding:14px 5px}.bank-practice-module:has(.payment-scenario) select{white-space:normal;height:auto;min-height:48px}}
+
+.payment-scenario .payment-bills {min-width:0;table-layout:fixed;}
+.payment-bills th:first-child {width:38%;}
+.payment-bills th:nth-child(2) {width:34%;}
+.payment-answer-group {min-width:0;margin:28px 0 0;padding:0;border:0;}
+.payment-answer-group legend {padding:0;margin-bottom:12px;font:inherit;line-height:1.55;color:var(--muted);}
+.payment-answer-option {display:flex;align-items:flex-start;gap:12px;padding:12px 0;font:inherit;line-height:1.55;letter-spacing:normal;text-transform:none;border-bottom:1px solid #e4e5db;cursor:pointer;}
+.payment-answer-option input {width:18px;height:18px;flex:0 0 18px;margin:4px 0 0;}
+.payment-answer-option span {min-width:0;overflow-wrap:anywhere;}

@@ -1,4 +1,4 @@
-export type PracticeKind = "direct_deposit" | "bank_statement";
+export type PracticeKind = "direct_deposit" | "bank_statement" | "payments_credit";
 export const PRACTICE_BANK = {name:"Classroom Practice Bank",owner:"Alex Student",routing:"000000000",account:"0042001357",checkNumber:"0104",type:"checking"};
 export interface PracticeField { id:string; label:string; type?:"date"|"decimal"|"digits"; options?:string[]; answer:string; hint?:string }
 export const PRACTICE_STATEMENT = {
@@ -9,6 +9,10 @@ export const PRACTICE_STATEMENT = {
   {date:"Nov 12",description:"Grocery store — debit card",inCents:0,outCents:7500,balanceCents:47500},
   {date:"Nov 20",description:"Utility bill — electronic payment",inCents:0,outCents:12500,balanceCents:35000},
  ],
+};
+export const PAYMENT_SCENARIO = {
+ owner:"Alex Student", availableCents:50000, carCents:28600, utilityCents:7500,
+ shoesCents:16000, repairCents:10000, payday:"Friday",
 };
 export const PRACTICES:Record<PracticeKind,{id:string;title:string;summary:string;task:string;fields:PracticeField[]}> = {
  direct_deposit:{id:"cpost_direct_deposit_v1",title:"Direct Deposit Slip",summary:"Use your SimLife bank details to fill out a direct-deposit slip.",task:"Open Banking and expand Routing & account numbers. Use your simulated checking-account details to complete this slip, then answer two quick definition questions.",fields:[
@@ -22,6 +26,14 @@ export const PRACTICES:Record<PracticeKind,{id:string;title:string;summary:strin
   {id:"moneyIn",label:"How much money came into the account during this statement period?",options:["$100.00","$200.00","$450.00"],answer:"$450.00"},
   {id:"moneyOut",label:"How much money went out during this statement period?",options:["$75.00","$200.00","$350.00"],answer:"$200.00"},
   {id:"endingBalance",label:"What was the ending balance?",type:"decimal",answer:"350.00",hint:"Find the ending balance on the statement. Enter dollars, for example 350.00."},
+ ]},
+ payments_credit:{id:"cpost_payments_credit_v1",title:"Managing Payments & Credit Basics",summary:"Plan for bills, handle a shortfall, and learn what helps build credit.",task:"Use Alex’s account example to answer six quick questions. The bills have not been deducted yet. No separate calendar or bank statement is needed.",fields:[
+  {id:"reserve",label:"How much should Alex set aside for the car payment and utility bill?",options:["$286.00","$361.00","$500.00"],answer:"$361.00"},
+  {id:"remaining",label:"How much remains after setting aside money for both bills?",options:["$139.00","$214.00","$361.00"],answer:"$139.00"},
+  {id:"shoes",label:"Can Alex buy the $160 shoes and still cover both bills?",options:["Yes","No"],answer:"No"},
+  {id:"repair",label:"Alex skips the shoes. After reserving the bills and paying for a $100 tire repair, how much remains?",options:["$39.00","$139.00","$239.00"],answer:"$39.00"},
+  {id:"shortfall",label:"In a different week, Alex is short on a bill due before payday. What is the best first step?",options:["Contact the company before the deadline and ask about payment options","Ignore the bill until the company calls","Assume paying part automatically extends the deadline"],answer:"Contact the company before the deadline and ask about payment options"},
+  {id:"creditHabit",label:"Which habit helps build a positive credit history?",options:["Pay loan and credit-card payments on time and keep card balances low","Use the entire credit limit every month","Ignore credit-card bills when money is short"],answer:"Pay loan and credit-card payments on time and keep card balances low"},
  ]},
 };
 export type PracticeResponse = {answers:Record<string,string>};
