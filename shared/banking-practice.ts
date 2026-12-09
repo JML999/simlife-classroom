@@ -1,4 +1,4 @@
-export type PracticeKind = "direct_deposit" | "bank_statement" | "payments_credit";
+export type PracticeKind = "direct_deposit" | "bank_statement" | "payments_credit" | "overdrafts";
 export const PRACTICE_BANK = {name:"Classroom Practice Bank",owner:"Alex Student",routing:"000000000",account:"0042001357",checkNumber:"0104",type:"checking"};
 export interface PracticeField { id:string; label:string; type?:"date"|"decimal"|"digits"; options?:string[]; answer:string; hint?:string }
 export const PRACTICE_STATEMENT = {
@@ -14,6 +14,7 @@ export const PAYMENT_SCENARIO = {
  owner:"Alex Student", availableCents:50000, carCents:28600, utilityCents:7500,
  shoesCents:16000, repairCents:10000, payday:"Friday",
 };
+export const OVERDRAFT_SCENARIO = { owner:"Alex Student", availableCents:8000, paymentCents:9500, fictionalFeeCents:2000 };
 export const PRACTICES:Record<PracticeKind,{id:string;title:string;summary:string;task:string;fields:PracticeField[]}> = {
  direct_deposit:{id:"cpost_direct_deposit_v1",title:"Direct Deposit Slip",summary:"Use your SimLife bank details to fill out a direct-deposit slip.",task:"Open Banking and expand Routing & account numbers. Use your simulated checking-account details to complete this slip, then answer two quick definition questions.",fields:[
   {id:"routing",label:"Routing number",type:"digits",answer:PRACTICE_BANK.routing,hint:"Find this in Banking → Routing & account numbers."},
@@ -34,6 +35,12 @@ export const PRACTICES:Record<PracticeKind,{id:string;title:string;summary:strin
   {id:"repair",label:"Alex skips the shoes. After reserving the bills and paying for a $100 tire repair, how much remains?",options:["$39.00","$139.00","$239.00"],answer:"$39.00"},
   {id:"shortfall",label:"In a different week, Alex is short on a bill due before payday. What is the best first step?",options:["Contact the company before the deadline and ask about payment options","Ignore the bill until the company calls","Assume paying part automatically extends the deadline"],answer:"Contact the company before the deadline and ask about payment options"},
   {id:"creditHabit",label:"Which habit helps build a positive credit history?",options:["Pay loan and credit-card payments on time and keep card balances low","Use the entire credit limit every month","Ignore credit-card bills when money is short"],answer:"Pay loan and credit-card payments on time and keep card balances low"},
+ ]},
+ overdrafts:{id:"cpost_overdrafts_v1",title:"Overdrafts & Bank Fees",summary:"Compare a covered overdraft with a declined payment and learn how to avoid fees.",task:"Read Alex’s fictional $80 account example, then answer four quick questions. You may use a calculator.",fields:[
+  {id:"shortfall",label:"Alex has $80 available and a $95 bill payment. How much is Alex short before any fee?",options:["$5.00","$15.00","$95.00"],answer:"$15.00"},
+  {id:"overdraft",label:"Which situation is an overdraft?",options:["The bank declines a payment and does not send the money","The bank pays a transaction even though the account does not have enough funds","The bank refunds a purchase"],answer:"The bank pays a transaction even though the account does not have enough funds"},
+  {id:"declined",label:"If the bank declines Alex’s $95 bill payment, what should Alex remember?",options:["The bill is now paid","The bank has given Alex $95","The bill is still unpaid; Alex should contact the biller about payment options"],answer:"The bill is still unpaid; Alex should contact the biller about payment options"},
+  {id:"prevention",label:"Which plan can help Alex avoid overdrafts?",options:["Spend the entire balance without checking upcoming bills","Ignore low-balance notices","Use low-balance alerts, plan for upcoming payments, and keep a cushion when possible"],answer:"Use low-balance alerts, plan for upcoming payments, and keep a cushion when possible"},
  ]},
 };
 export type PracticeResponse = {answers:Record<string,string>};

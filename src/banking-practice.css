@@ -72,3 +72,9 @@
 .payment-answer-option {display:flex;align-items:flex-start;gap:12px;padding:12px 0;font:inherit;line-height:1.55;letter-spacing:normal;text-transform:none;border-bottom:1px solid #e4e5db;cursor:pointer;}
 .payment-answer-option input {width:18px;height:18px;flex:0 0 18px;margin:4px 0 0;}
 .payment-answer-option span {min-width:0;overflow-wrap:anywhere;}
+.overdraft-outcomes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin:24px 0;}
+.overdraft-outcomes section {border-top:2px solid #a4ad90;padding-top:12px;min-width:0;}
+.overdraft-scenario h4 {font-size:20px;line-height:1.5;margin:0 0 12px;}
+.overdraft-fee-example {padding:20px;background:#f6eee7;border-radius:10px;}
+.overdraft-fee-example p:last-child {margin-bottom:0;}
+@media(max-width:650px){.overdraft-outcomes{grid-template-columns:1fr;gap:16px}.overdraft-fee-example{padding:16px}}

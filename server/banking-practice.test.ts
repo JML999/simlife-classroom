@@ -56,3 +56,22 @@ test('payments/credit practice preserves ordering, supports unfinished work and 
  await catalog.replaceHiddenClassModules('practice-class',[catalog.classModuleKey('post',p.id)]);await assert.rejects(practice.submitBankingPractice({post:p,userId:'practice-a',response:{}}));await catalog.replaceHiddenClassModules('practice-class',[]);
  await db.run(`UPDATE class_posts SET status='draft',summary='Teacher payment wording' WHERE id=?`,[p.id]);await practice.ensureBankingPractice();assert.equal((await posts.getClassPost(p.id))?.status,'draft');assert.equal((await posts.getClassPost(p.id))?.summary,'Teacher payment wording');
 });
+
+test('overdraft practice follows payment planning, scores unfinished/revised work, and never charges fees',async()=>{
+ const p=(await posts.getClassPost(shared.PRACTICES.overdrafts.id))!;
+ for(const id of [shared.PRACTICES.bank_statement.id,shared.PRACTICES.payments_credit.id])await db.run(`UPDATE class_posts SET status='published' WHERE id=?`,[id]);
+ await catalog.replaceHiddenClassModules('practice-class',[]);
+ assert.equal((await catalog.classModuleCatalog('practice-class')).find(m=>m.id===p.id)?.moduleNumber,6);
+ const s=shared.OVERDRAFT_SCENARIO;assert.equal(s.paymentCents-s.availableCents,1500);assert.equal(s.availableCents-s.paymentCents-s.fictionalFeeCents,-3500);
+ const counts=async()=>Promise.all(['ledger','bank_journal','bills','education_decisions','simulated_bank_details'].map(table=>db.one(`SELECT COUNT(*) AS n FROM ${table}`)));
+ const before=await counts();
+ await drafts.saveModuleDraft(p,'practice-a',{answers:{shortfall:'$15.00'}});
+ const detail=(await progress.studentModuleDetail('practice-a')).find(m=>m.id===p.id)!;assert.equal(detail.partsDone,1);assert.equal(detail.partsTotal,4);assert.equal(detail.detail?.practice,'overdrafts');
+ await practice.submitBankingPractice({post:p,userId:'practice-a',response:{},idempotencyKey:'overdraft-blank'});assert.equal((await posts.latestClassPostSubmission(p.id,'practice-a')).evidence.answered,0);
+ const response={answers:Object.fromEntries(shared.PRACTICES.overdrafts.fields.map(f=>[f.id,f.answer]))};await practice.submitBankingPractice({post:p,userId:'practice-a',response:{...response,correct:99},idempotencyKey:'overdraft-full'});const sub=await posts.latestClassPostSubmission(p.id,'practice-a');assert.equal(sub.evidence.correct,4);assert.equal(sub.evidence.bankDetails,undefined);
+ assert.equal((await practice.submitBankingPractice({post:p,userId:'practice-a',response,idempotencyKey:'overdraft-full'})).deduped,true);await assert.rejects(practice.submitBankingPractice({post:p,userId:'practice-b',response,idempotencyKey:'overdraft-full'}));
+ await practice.submitBankingPractice({post:p,userId:'practice-a',response:{answers:{shortfall:'$15.00'}},idempotencyKey:'overdraft-partial'});assert.equal((await posts.latestClassPostSubmission(p.id,'practice-a')).evidence.correct,1);assert.equal((await db.one<any>(`SELECT COUNT(*) AS n FROM class_post_submissions WHERE post_id=?`,[p.id]))?.n,3);
+ assert.deepEqual(await counts(),before);assert.throws(()=>practice.cleanPractice(p,{answers:{shortfall:'$20.00'}}));await assert.rejects(drafts.saveModuleDraft(p,'practice-teacher',{}));await assert.rejects(drafts.saveModuleDraft({...p,classId:'other-class'},'practice-a',{}));
+ await catalog.replaceHiddenClassModules('practice-class',[catalog.classModuleKey('post',p.id)]);await assert.rejects(practice.submitBankingPractice({post:p,userId:'practice-a',response:{}}));await catalog.replaceHiddenClassModules('practice-class',[]);
+ await db.run(`UPDATE class_posts SET status='draft',summary='Teacher overdraft wording' WHERE id=?`,[p.id]);await practice.ensureBankingPractice();assert.equal((await posts.getClassPost(p.id))?.status,'draft');assert.equal((await posts.getClassPost(p.id))?.summary,'Teacher overdraft wording');
+});
